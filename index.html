@@ -175,7 +175,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.5 (04.12.2026)';
+const APP_VERSION = '1.6 (04.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1613,6 +1613,7 @@ VIEWS.export = () => {
   } }, '📤 Teilen (Outlook, OneDrive, WhatsApp …)'));
   box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; const { blob } = await buildPackage(true); await saveFile(`${base}_alle_Fotos_${isoDate(new Date())}.zip`, blob); e.target.disabled = false; } }, 'Alle Fotos noch einmal (ZIP)'));
   const fi = el('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: async e => { let n = 0; for (const f of e.target.files) { const old = await IDB.photo(f.name); if (!old || old.copy) { await IDB.putPhoto({ name: f.name, blob: f, folder: old ? old.folder : 'Fotos', room: '', taken: f.lastModified, by: '', exported: true }); n++; } } toast(`${n} Fotos für Berichte geladen`); } });
+  box.append(el('h2', {}, 'Vom Kollegen'), mergeButton());
   box.append(el('h2', {}, 'Fotos für Berichte'), el('p', { class: 'small muted' }, 'Fotos von anderen Geräten (aus den Raumordnern) hier laden, damit sie im PDF erscheinen. Der Dateiname muss gleich sein.'), fi, el('button', { class: 'btn block', onclick: () => fi.click() }, '🖼 Fotos laden'));
   return box;
 };
@@ -1817,5 +1818,80 @@ VIEWS.uebersicht = () => {
       p.mail ? el('div', {}, el('a', { href: 'mailto:' + p.mail }, '✉ ' + p.mail)) : null)))));
   return box;
 };
+
+/* ---------- Paket von Kollegen übernehmen (Einträge zusammenführen, nichts überschreiben) ---------- */
+const MERGE_COLS = Array.from({ length: 26 }, (_, i) => colLet(i + 1));
+function mergeRows(B, O, sheet, from, to, keyCols, firstCol = 'A') {
+  if (!B.has(sheet) || !O.has(sheet)) return 0;
+  const key = (X, r) => keyCols.map(c => { const v = X.get(sheet, c + r); return typeof v === 'number' ? v.toFixed(4) : String(v ?? '').trim().toLowerCase(); }).join('|');
+  const have = new Set(); for (let r = from; r <= to; r++) if (B.str(sheet, firstCol + r)) have.add(key(B, r));
+  let n = 0;
+  for (let r = from; r <= to; r++) {
+    if (!O.str(sheet, firstCol + r)) continue;
+    const k = key(O, r); if (have.has(k)) continue;
+    const t = B.nextFree(sheet, firstCol, from, to); if (!t) break;
+    for (const c of MERGE_COLS) { if (O.isFormula(sheet, c + r) || B.isFormula(sheet, c + t)) continue; const v = O.get(sheet, c + r); if (v != null && v !== '') B.set(sheet, c + t, v); }
+    have.add(k); n++;
+  }
+  return n;
+}
+async function mergeFromFile(f) {
+  const B = S.book; if (!B) return;
+  toast('Paket wird übernommen …', 8000);
+  let buf = null, imgs = [];
+  if (/\.zip$/i.test(f.name)) {
+    const z = await JSZip.loadAsync(f);
+    const x = Object.values(z.files).find(e => !e.dir && /\.xlsx$/i.test(e.name) && !/(^|\/)(~\$|__MACOSX)/.test(e.name));
+    if (!x) { toast('Im Paket ist keine Excel-Datei.', 6000); return; }
+    buf = await x.async('arraybuffer');
+    imgs = Object.values(z.files).filter(e => !e.dir && /\.(jpe?g|png|heic|webp)$/i.test(e.name) && !/__MACOSX/.test(e.name));
+  } else buf = await f.arrayBuffer();
+  let O; try { O = await Book.open(buf, f.name); } catch (e) { toast('Datei ließ sich nicht lesen: ' + e.message, 6000); return; }
+  if (!O.has('Bautagebuch')) { toast('Das ist keine Bautagebuch-Datei.', 6000); return; }
+  const c = {};
+  c.pers = mergeRows(B, O, 'Personen', 5, 154, ['A']);
+  c.raum = mergeRows(B, O, 'Räume', 5, 154, ['A']);
+  c.bt = mergeRows(B, O, 'Bautagebuch', 5, 504, ['A', 'B', 'D', 'E']);
+  c.anw = mergeRows(B, O, 'Anwesenheit', 5, 1004, ['A', 'E', 'H', 'I', 'K']);
+  c.fahrt = mergeRows(B, O, 'Fahrten', 5, 504, ['A', 'B', 'C', 'D']);
+  c.plan = mergeRows(B, O, 'Bauzeitenplan', 8, 67, ['C', 'F'], 'C');
+  // Protokolle: neue Blätter anlegen, vorhandene (gleiche Nr. und Datum) überspringen
+  c.prot = 0;
+  const mine = new Set(B.order.filter(n => /^Protokoll/.test(n) && B.str(n, 'I4')).map(n => B.str(n, 'I4') + '|' + B.get(n, 'I5')));
+  for (const n of O.order) {
+    if (!/^Protokoll/.test(n) || !O.str(n, 'I4')) continue;
+    const k = O.str(n, 'I4') + '|' + O.get(n, 'I5'); if (mine.has(k)) continue;
+    let sheet = 'Protokoll';
+    if (B.str('Protokoll', 'I4') || B.str('Protokoll', 'D35')) {
+      let name = 'Protokoll ' + O.str(n, 'I4'), j = 2; while (B.has(name)) name = `Protokoll ${O.str(n, 'I4')}-${j++}`;
+      const last = [...B.order].reverse().find(x => /^Protokoll/.test(x));
+      sheet = await B.copySheet('Protokoll', name, last);
+      for (const ref of PROT_INPUTS) B.set(sheet, ref, null);
+    }
+    for (const ref of PROT_INPUTS) { const v = O.get(n, ref); if (v != null && v !== '') B.set(sheet, ref, v); }
+    mine.add(k); c.prot++;
+  }
+  // Fotos: Originale aus dem Paket, sonst die Kopien aus der Excel
+  c.foto = 0;
+  for (const e of imgs) {
+    const parts = e.name.split('/'); const name = parts.pop(); const folder = parts.pop() || 'Fotos';
+    const old = await IDB.photo(name); if (old && !old.copy) continue;
+    const blob = new Blob([await e.async('arraybuffer')], { type: /png$/i.test(name) ? 'image/png' : 'image/jpeg' });
+    await IDB.putPhoto({ name, blob, folder, room: '', taken: 0, by: '', exported: false }); c.foto++;
+  }
+  try { for (const [name, fe] of await O.embeddedPhotos()) { if (await IDB.photo(name)) continue; const blob = new Blob([await fe.async('arraybuffer')], { type: 'image/jpeg' }); await IDB.putPhoto({ name, blob, folder: 'Fotos_' + name.replace(/_\d{4}-\d{2}-\d{2}_.*$/, ''), room: '', taken: 0, by: '', exported: true, copy: true }); } } catch (e) { }
+  S.model = readModel(B);
+  const total = c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum;
+  const msg = total || c.foto ? `Übernommen: ${c.bt} Bautagebuch-Einträge, ${c.prot} Protokolle, ${c.fahrt} Fahrten, ${c.foto} Fotos${c.pers ? ', ' + c.pers + ' Personen' : ''}${c.raum ? ', ' + c.raum + ' Räume' : ''}. Bitte danach „Paket speichern“.` : 'Nichts Neues im Paket, alles war schon da.';
+  if (total) await commit(msg); else toast(msg, 7000);
+  if (total) toast(msg, 8000);
+  go('home');
+  return c;
+}
+function mergeButton() {
+  const inp = el('input', { type: 'file', accept: '.zip,.xlsx,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await mergeFromFile(f); } });
+  return el('div', {}, inp, el('button', { class: 'btn big block', onclick: () => inp.click() }, '📥 Paket von Kollegen übernehmen'),
+    el('p', { class: 'small muted' }, 'Das Paket (ZIP) oder die Excel eines Kollegen wählen. Seine neuen Einträge, Protokolle, Fahrten und Fotos kommen in deine Datei. Nichts wird überschrieben.'));
+}
 </script>
 </body></html>

@@ -175,7 +175,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.6 (04.12.2026)';
+const APP_VERSION = '1.7 (04.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -650,6 +650,48 @@ async function pwHash(name, pw) {
   if (crypto?.subtle) { const h = await crypto.subtle.digest('SHA-256', data); return 'sha256:' + [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); }
   let h = 5381; for (const b of data) h = ((h * 33) ^ b) >>> 0; return 'djb:' + h.toString(16);
 }
+
+/* ---------- Zahlwörter → Ziffern (für „Raum achthundertelf“ usw.) ---------- */
+const NUM_UNITS = { null: 0, ein: 1, eins: 1, eine: 1, einen: 1, zwei: 2, zwo: 2, drei: 3, vier: 4, fuenf: 5, funf: 5, sechs: 6, sieben: 7, acht: 8, neun: 9 };
+const NUM_TEENS = { zehn: 10, elf: 11, zwoelf: 12, zwolf: 12, dreizehn: 13, vierzehn: 14, fuenfzehn: 15, funfzehn: 15, sechzehn: 16, siebzehn: 17, achtzehn: 18, neunzehn: 19 };
+const NUM_TENS = { zwanzig: 20, dreissig: 30, dreizig: 30, vierzig: 40, fuenfzig: 50, funfzig: 50, sechzig: 60, siebzig: 70, achtzig: 80, neunzig: 90 };
+function numWord(w) {
+  if (!w) return null;
+  if (/^\d+$/.test(w)) return +w;
+  let total = 0;
+  const t = w.split('tausend'); if (t.length === 2) { const a = t[0] ? numWord(t[0]) : 1; if (a == null) return null; total += a * 1000; w = t[1]; if (!w) return total; }
+  const h = w.split('hundert'); if (h.length === 2) { const a = h[0] ? NUM_UNITS[h[0]] : 1; if (a == null) return null; total += a * 100; w = h[1].replace(/^und/, ''); if (!w) return total; }
+  if (w in NUM_TEENS) return total + NUM_TEENS[w];
+  if (w in NUM_TENS) return total + NUM_TENS[w];
+  if (w in NUM_UNITS) return total + NUM_UNITS[w];
+  const m = /^(.+?)und(.+)$/.exec(w); if (m && m[1] in NUM_UNITS && m[2] in NUM_TENS) return total + NUM_UNITS[m[1]] + NUM_TENS[m[2]];
+  return null;
+}
+function wordsToDigits(text) {
+  const toks = (text || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').split(/[\s,.;:!?-]+/).filter(Boolean);
+  const isNum = x => x === 'hundert' || x === 'tausend' || x === 'und' || numWord(x) != null;
+  const out = []; let grp = [];
+  const flush = () => {
+    while (grp.length && grp[grp.length - 1] === 'und') grp.pop();
+    if (!grp.length) return;
+    const whole = numWord(grp.join(''));
+    if (whole != null) out.push(String(whole));
+    else out.push(grp.filter(x => x !== 'und').map(x => { const v = numWord(x); return v == null ? '' : String(v); }).join(''));
+    grp = [];
+  };
+  for (const x of toks) { if (isNum(x)) grp.push(x); else { flush(); out.push(x); } }
+  flush();
+  return out.join(' ');
+}
+function findRoomBySpeech(t, raeume) {
+  const conv = wordsToDigits(t); const digits = (conv.match(/\d+/g) || []).join('');
+  const dig = r => r.nr.replace(/\D/g, '');
+  if (digits) {
+    const exact = raeume.find(r => dig(r) === digits || r.nr === digits); if (exact) return exact;
+    if (digits.length >= 3) { const end = raeume.filter(r => dig(r).endsWith(digits)); if (end.length === 1) return end[0]; }
+  }
+  const n = norm(t); return raeume.find(r => r.name && n.includes(norm(r.name)) && raeume.filter(x => x.name === r.name).length === 1) || null;
+}
 </script>
 <script>/* ================= Oberfläche ================= */
 const S = {
@@ -982,7 +1024,7 @@ VIEWS.raum = () => {
   const res = el('p', { class: 'small muted' });
   const say = el('button', { class: 'btn big block hi', onclick: () => {
     say.classList.add('live'); say.textContent = '⏹ Sag die Raumnummer …';
-    Voice.start({ onFinal: t => { const digits = (t.match(/\d+/g) || []).join(''); const hit = S.model.raeume.find(r => digits && (r.nr.replace(/\D/g, '').endsWith(digits) || r.nr === digits)) || S.model.raeume.find(r => norm(t).includes(norm(r.name)) && r.name); if (hit) { Voice.stop(); pick(hit.nr); } else res.textContent = `„${t}“ – keinen passenden Raum gefunden. Bitte antippen.`; }, onEnd: () => { say.classList.remove('live'); say.textContent = '🎤 Raum sagen'; }, onError: m => { res.textContent = m; } });
+    Voice.start({ onFinal: t => { const hit = findRoomBySpeech(t, S.model.raeume); if (hit) { Voice.stop(); pick(hit.nr); } else res.textContent = `„${t}“ – keinen passenden Raum gefunden. Bitte antippen.`; }, onEnd: () => { say.classList.remove('live'); say.textContent = '🎤 Raum sagen'; }, onError: m => { res.textContent = m; } });
   } }, '🎤 Raum sagen');
   box.append(say, res);
   if (!S.model.raeume.length) box.append(el('div', { class: 'alert hi' }, 'Noch keine Räume angelegt. Lege unten einen an oder richte das Projekt im Büro ein.'));

@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.12 (07.12.2026)';
+const APP_VERSION = '1.13 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -546,7 +546,7 @@ const Voice = {
 };
 
 /* ---------- KI (optional, je Person eigener Zugang) ---------- */
-const KI_DEFAULT_MODEL = { claude: 'claude-opus-5-5', gpt: 'gpt-5-mini', gemini: 'gemini-2.5-flash' };
+const KI_DEFAULT_MODEL = { claude: 'claude-opus-5-5', gpt: 'gpt-5-mini', gemini: 'gemini-3.8-flash' };
 function kiCfg() {
   const all = LS.get('ki', {}); const me = S.me || '_';
   const c = all[me] || {};
@@ -586,7 +586,7 @@ async function aiText(prompt) {
   }
   if (c.provider === 'gemini') {
     const m = c.model || KI_DEFAULT_MODEL.gemini;
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(c.key)}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m.replace(/^models\//, ''))}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
     const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || ('Fehler ' + r.status));
     return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
   }

@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.15 (07.12.2026)';
+const APP_VERSION = '1.16 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2528,7 +2528,8 @@ function roomMailCard(nr) {
    Nötig: eine App-Registrierung (SPA) mit Umleitungs-URI = Adresse dieser App. Client-ID und Tenant-ID
    stehen in den Einstellungen (oder fest in ONEDRIVE_DEFAULT). Kein Geheimnis, kein Server. */
 const ONEDRIVE_DEFAULT = { clientId: '', tenant: 'organizations', folder: '' };
-const OD_SCOPES = 'openid profile offline_access User.Read Files.ReadWrite.All';
+// Eigener OneDrive-Pfad: Files.ReadWrite reicht (das hat die IT freigegeben). Nur ein Freigabe-Link braucht .All
+function odScopes() { return 'openid profile offline_access User.Read ' + (/^https?:\/\//i.test(odCfg().folder || '') ? 'Files.ReadWrite.All' : 'Files.ReadWrite'); }
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 function odCfg() { const c = { ...ONEDRIVE_DEFAULT, ...(LS.get('od', {}) || {}) }; c.tenant = (c.tenant || 'organizations').trim(); return c; }
 function odReady() { const c = odCfg(); return !!(c.clientId && c.folder && /^https:/.test(location.href)); }
@@ -2539,12 +2540,12 @@ async function odLogin(after) {
   const ver = b64url(crypto.getRandomValues(new Uint8Array(48))); const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
   const ch = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver))));
   LS.set('od_pkce', { ver, state, after: after || '', view: S.view });
-  const q = new URLSearchParams({ client_id: c.clientId, response_type: 'code', redirect_uri: odRedirect(), response_mode: 'query', scope: OD_SCOPES, code_challenge: ch, code_challenge_method: 'S256', state, prompt: 'select_account' });
+  const q = new URLSearchParams({ client_id: c.clientId, response_type: 'code', redirect_uri: odRedirect(), response_mode: 'query', scope: odScopes(), code_challenge: ch, code_challenge_method: 'S256', state, prompt: 'select_account' });
   location.assign(`https://login.microsoftonline.com/${encodeURIComponent(c.tenant)}/oauth2/v2.0/authorize?${q}`);
 }
 async function odToken(body) {
   const c = odCfg();
-  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.tenant)}/oauth2/v2.0/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.clientId, scope: OD_SCOPES, ...body }) });
+  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.tenant)}/oauth2/v2.0/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.clientId, scope: odScopes(), ...body }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(odErrText(j));
   const t = { access: j.access_token, refresh: j.refresh_token || LS.get('od_tok', {})?.refresh, exp: Date.now() + (j.expires_in || 3600) * 1000 };

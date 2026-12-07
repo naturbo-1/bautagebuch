@@ -2112,7 +2112,38 @@ async function expandZips(atts) {
   return out;
 }
 const GREET = /^(hallo|hi|servus|grüß|gruess|guten (tag|morgen|abend)|sehr geehrte|liebe|lieber|moin|danke|vielen dank)\b/i;
+const MONATE = { januar: 0, februar: 1, maerz: 2, marz: 2, april: 3, mai: 4, juni: 5, juli: 6, august: 7, september: 8, oktober: 9, november: 10, dezember: 11, january: 0, february: 1, march: 2, may: 4, june: 5, july: 6, october: 9, december: 11 };
+function unwrapForward(m) {
+  // Weitergeleitete Mail (WG:/FW:): ursprünglichen Absender und Datum aus dem Text nehmen
+  if (!/^\s*(wg|fw|fwd|weitergeleitet)\s*:/i.test(m.subject || '')) return;
+  const b = (m.body || '').replace(/\r/g, '');
+  const h = /^(?:[\s\S]{0,1500}?\n)?\s*(?:Von|From):\s*(.+)\n\s*(?:Gesendet|Sent|Datum|Date):\s*(.+)\n/i.exec(b); if (!h) return;
+  const fm = /^\s*"?([^"<]*?)"?\s*<([^>]+)>/.exec(h[1]);
+  const dm = /(\d{1,2})\.?\s*([A-Za-zÄÖÜäöü]+)\s+(\d{4})\D+(\d{1,2}):(\d{2})/.exec(h[2]) || null;
+  let d = null; if (dm) { const mo = MONATE[norm(dm[2])]; if (mo != null) d = new Date(+dm[3], mo, +dm[1], +dm[4], +dm[5]); }
+  if (!d) { const x = /(\d{1,2})\.(\d{1,2})\.(\d{4})\D+(\d{1,2}):(\d{2})/.exec(h[2]); if (x) d = new Date(+x[3], +x[2] - 1, +x[1], +x[4], +x[5]); }
+  m.fwdBy = m.from; m.fwdDate = m.date;
+  if (fm) { m.from = fm[1].trim() || fm[2]; m.fromMail = fm[2].trim(); } else m.from = h[1].trim();
+  if (d && !isNaN(d)) m.date = d;
+  m.body = b.slice(h.index + h[0].length);
+}
+function portalInfo(m) {
+  // Planportale (winplan/NetzWerkPlan u. a.): wer hat geschickt, Mitteilung, Download-Links
+  const b = (m.body || '').replace(/\r/g, '');
+  const pb = /vom Projektbeteiligten\s+'([^']+)'/i.exec(b);
+  if (pb) { const parts = pb[1].split(/\s*,\s*/); if (parts.length >= 2) { m.from = parts[1]; m.firma = parts[0].replace(/^\d+\s*/, '') || parts.slice(2).join(', '); m.rolle = parts.join(', '); } else m.from = pb[1]; }
+  const mit = /Mitteilung:\s*\n([\s\S]+?)(\n\s*(Freigegeben|Dateiname|Planname|Mit freundlichen)|$)/i.exec(b); if (mit) m.mitteilung = mit[1].trim();
+  const links = []; const seen = new Set();
+  for (const x of b.matchAll(/(?:^|\s)([\wäöüÄÖÜ .\-]{2,40}?)\s*<(https?:\/\/[^>\s]+)>/g)) {
+    const label = x[1].trim(), url = x[2];
+    const fn = /[?&#]filename=([^&]+)/.exec(url); let name = '';
+    if (fn) { try { name = decodeURIComponent(fn[1]); } catch (e) { name = fn[1]; } }
+    if (fn || /herunterladen|download/i.test(label)) { if (seen.has(url)) continue; seen.add(url); links.push({ label: fn ? (/\.(\w+)$/.exec(name)?.[1] || label).toLowerCase() : 'Alle Dateien (ZIP)', name, url }); }
+  }
+  m.links = links;
+}
 function quickSummary(m) {
+  if (m.mitteilung) { const l = m.mitteilung.split('\n').map(x => x.trim()).filter(x => x && !GREET.test(x)); const s = l.join(' ').replace(/\s+/g, ' '); const f = /^(.{20,200}?[.!?:])(\s|$)/.exec(s); return f ? f[1] : s.slice(0, 180); }
   let t = (m.body || '').split(/\n(-{2,}\s*Original|Von:|From:|Gesendet:|Am .{5,80} schrieb)/i)[0];
   const lines = t.split(/\r?\n/).map(l => l.trim()).filter(l => l && !GREET.test(l) && !/^(mit freundlichen|mfg|viele grüße|beste grüße|gruß|grüße)/i.test(l) && !/^>/.test(l));
   let s = lines.join(' ').replace(/\s+/g, ' ').trim();
@@ -2136,14 +2167,14 @@ function senderPerson(mail, name) {
 }
 
 /* ---------- Excel-Blatt „Mails“ ---------- */
-const MAIL_COLS = [['A', 'Datum', 17], ['B', 'Absender', 24], ['C', 'Firma', 18], ['D', 'Mail-Adresse', 26], ['E', 'Betreff', 40], ['F', 'Kurz (eine Zeile)', 60], ['G', 'Räume', 16], ['H', 'Änderung', 10], ['I', 'Ordner (neben der Excel)', 44], ['J', 'Anhänge', 44], ['K', 'Angeheftet von', 18], ['L', 'Text der Mail (Auszug)', 60]];
+const MAIL_COLS = [['A', 'Datum', 17], ['B', 'Absender', 24], ['C', 'Firma', 18], ['D', 'Mail-Adresse', 26], ['E', 'Betreff', 40], ['F', 'Kurz (eine Zeile)', 60], ['G', 'Räume', 16], ['H', 'Änderung', 10], ['I', 'Ordner (neben der Excel)', 44], ['J', 'Anhänge', 44], ['K', 'Angeheftet von', 18], ['L', 'Text der Mail (Auszug)', 60], ['M', 'Links (Planportal, gelten meist 28 Tage)', 60]];
 function ensureMailSheet(B) {
-  if (B.has('Mails')) return;
+  if (B.has('Mails')) { if (!B.str('Mails', 'M4')) { B.set('Mails', 'M4', MAIL_COLS[12][1]); B._cell(B.docs.Mails, 'M4', true).setAttribute('s', '11'); } return; }
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const cell = (ref, s, t) => `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
   const xml = `<worksheet xmlns="${NS}" xmlns:r="${NSR}"><sheetPr><tabColor rgb="00C0A57F"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${MAIL_COLS.map(([c, , w]) => `<col min="${colNum(c)}" max="${colNum(c)}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>`
     + `<row r="1" ht="22" customHeight="1">${cell('A1', 1, 'Mails')}</row><row r="2" ht="22" customHeight="1">${cell('A2', 2, 'Angeheftete Mails. Die Anhänge liegen im Ordner „Mails“ neben dieser Excel (Spalte I). Räume: mehrere mit Komma.')}</row>`
-    + `<row r="4" ht="30" customHeight="1">${MAIL_COLS.map(([c, h]) => cell(c + '4', 11, h)).join('')}</row></sheetData><autoFilter ref="A4:L4"/><pageMargins left="0.4" right="0.4" top="0.8" bottom="0.8" header="0.4" footer="0.4"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
+    + `<row r="4" ht="30" customHeight="1">${MAIL_COLS.map(([c, h]) => cell(c + '4', 11, h)).join('')}</row></sheetData><autoFilter ref="A4:M4"/><pageMargins left="0.4" right="0.4" top="0.8" bottom="0.8" header="0.4" footer="0.4"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
   B.addSheet('Mails', xml, B.order.includes('Protokoll') ? [...B.order].reverse().find(n => /^Protokoll/.test(n)) : B.order[B.order.length - 1]);
 }
 Book.prototype.addSheet = function (name, xml, afterName) {
@@ -2191,7 +2222,8 @@ function readMails(B) {
     const d = B.get('Mails', 'A' + r);
     out.push({ row: r, datum: typeof d === 'number' ? serialDate(d) : (d ? new Date(String(d).replace(' ', 'T')) : null), von: B.str('Mails', 'B' + r), firma: B.str('Mails', 'C' + r), mail: B.str('Mails', 'D' + r), betreff,
       kurz: B.str('Mails', 'F' + r), raeume: B.str('Mails', 'G' + r).split(/[,;]+/).map(x => x.trim()).filter(Boolean), aenderung: /^(ja|x|!|1)/i.test(B.str('Mails', 'H' + r)), ordner,
-      anh: B.str('Mails', 'J' + r).split(/\n+/).map(x => x.trim()).filter(Boolean), by: B.str('Mails', 'K' + r), text: B.str('Mails', 'L' + r) });
+      anh: B.str('Mails', 'J' + r).split(/\n+/).map(x => x.trim()).filter(Boolean), by: B.str('Mails', 'K' + r), text: B.str('Mails', 'L' + r),
+      links: B.str('Mails', 'M' + r).split(/\n+/).map(x => x.split(' | ')).filter(x => x.length >= 3).map(([label, name, url]) => ({ label, name, url })) });
   }
   return out.sort((a, b) => (b.datum || 0) - (a.datum || 0));
 }
@@ -2230,15 +2262,16 @@ async function attachMailFiles(files) {
     } catch (e) { toast(f.name + ': ' + e.message, 6000); continue; }
     if (!m.date || isNaN(m.date)) m.date = f.lastModified ? new Date(f.lastModified) : new Date();
     m.attachments = await expandZips(m.attachments);
+    unwrapForward(m); portalInfo(m);
     const p = senderPerson(m.fromMail, m.from);
     const dom = (m.fromMail.split('@')[1] || '').split('.').slice(-2, -1)[0] || '';
-    const firma = p?.firma || (/^(gmail|gmx|web|t-online|outlook|hotmail|yahoo|icloud|freenet)$/i.test(dom) ? '' : dom.split(/[-_]/).map(cap).join(' '));
+    const firma = p?.firma || m.firma || (/^(gmail|gmx|web|t-online|outlook|hotmail|yahoo|icloud|freenet)$/i.test(dom) ? '' : dom.split(/[-_]/).map(cap).join(' '));
     const kurzFirma = (firma || m.from).split(/[\s,]+/)[0];
     const ordner = 'Mails/' + `${isoDate(m.date)}_${pad(m.date.getHours())}${pad(m.date.getMinutes())}_${kurzFirma}_${(m.subject || 'ohne Betreff').replace(/^((aw|wg|re|fw|fwd)\s*:\s*)+/i, '')}`.replace(/[^\w\-äöüÄÖÜß.]+/g, '_').replace(/_+/g, '_').replace(/_$/, '').slice(0, 80);
     if (readMails(B).some(x => x.ordner === ordner)) { skip++; continue; }
     const r = B.nextFree('Mails', 'I', 5, 2004); if (!r) { toast('Blatt „Mails“ ist voll.'); break; }
     const rooms = guessRooms(m);
-    const vals = { A: dtSerial(m.date), B: p?.name || m.from, C: firma, D: m.fromMail, E: m.subject, F: quickSummary(m), G: rooms.join(', '), H: CHANGE_RE.test(m.subject + ' ' + (m.body || '').slice(0, 3000)) && rooms.length ? 'ja' : '', I: ordner, J: m.attachments.map(a => a.name).join('\n'), K: S.me || '', L: (m.body || '').slice(0, 4000) };
+    const vals = { A: dtSerial(m.date), B: p?.name || m.from, C: firma, D: m.fromMail, E: m.subject, F: quickSummary(m), G: rooms.join(', '), H: CHANGE_RE.test(m.subject + ' ' + (m.body || '').slice(0, 3000)) && rooms.length ? 'ja' : '', I: ordner, J: m.attachments.map(a => a.name).join('\n'), K: [S.me, m.fwdBy ? 'weitergeleitet von ' + m.fwdBy : ''].filter(Boolean).join(', '), L: (m.mitteilung || m.body || '').slice(0, 4000), M: m.links.map(l => `${l.label} | ${l.name || ''} | ${l.url}`).join('\n') };
     for (const [c, v] of Object.entries(vals)) mailSet(B, c + r, v);
     B._cell(B.docs.Mails, 'A' + r, true).setAttribute('s', dtS); // Datum + Uhrzeit
     for (const a of m.attachments) await MailFiles.put(ordner, a.name, new Blob([a.data], { type: a.type || mimeOf(a.name) }));
@@ -2278,14 +2311,15 @@ async function saveMailFolder(m) {
 }
 
 /* ---------- Ansichten ---------- */
+function pdfCount(m) { const have = new Set(m.anh.map(n => n.split('/').pop())); return m.anh.filter(n => /\.pdf$/i.test(n)).length + m.links.filter(l => /\.pdf$/i.test(l.name) && !have.has(l.name)).length; }
 function mailBadge(m) { return el('span', {}, m.aenderung ? el('span', { class: 'chg' }, '! ÄNDERUNG') : null, m.raeume.map(r => el('span', { class: 'chip' }, r))); }
 function mailRow(m, onOpen, active) {
-  const pdfs = m.anh.filter(n => /\.pdf$/i.test(n)).length;
+  const pdfs = pdfCount(m), links = m.links.filter(l => l.name).length;
   return el('button', { class: 'mailrow' + (active ? ' on' : ''), onclick: onOpen },
     el('div', { class: 'small muted' }, (m.datum ? `${WTAG[m.datum.getDay()].slice(0, 2)} ${fmtDate(m.datum)} ${fmtTime(m.datum)}` : ''), ' · ', el('b', {}, m.von), m.firma && m.firma !== m.von ? ' · ' + m.firma : ''),
     el('div', { class: 'subj' }, m.betreff || '(ohne Betreff)'),
     m.kurz ? el('div', { class: 'small' }, m.kurz) : null,
-    el('div', { class: 'small' }, mailBadge(m), m.anh.length ? el('span', { class: 'muted' }, ` 📎 ${m.anh.length}${pdfs ? ` (${pdfs} PDF)` : ''}`) : null));
+    el('div', { class: 'small' }, mailBadge(m), m.anh.length ? el('span', { class: 'muted' }, ` 📎 ${m.anh.length}`) : null, pdfs ? el('span', { class: 'muted' }, ` · ${pdfs} PDF`) : null, links && !m.anh.length ? el('span', { class: 'muted' }, ' · 🔗 Pläne im Portal') : null));
 }
 function mailDetail(m) {
   const B = S.book; const box = el('div', { class: 'stack' });
@@ -2304,11 +2338,25 @@ function mailDetail(m) {
   // Anhänge
   if (m.anh.length) {
     const pdf = m.anh.filter(n => /\.pdf$/i.test(n)), rest = m.anh.filter(n => !/\.pdf$/i.test(n));
-    const btn = n => el('button', { class: 'btn block file', onclick: () => openMailFile(m.ordner, n) }, (/\.pdf$/i.test(n) ? '📄 ' : /\.(jpe?g|png)$/i.test(n) ? '🖼 ' : '📎 ') + n.split('/').pop(), n.includes('/') ? el('span', { class: 'small muted' }, ' (aus ' + n.split('/')[0] + '.zip)') : null);
+    const btn = n => el('button', { class: 'btn block file', onclick: () => openMailFile(m.ordner, n) }, (/\.pdf$/i.test(n) ? '📄 ' : /\.(jpe?g|png)$/i.test(n) ? '🖼 ' : '📎 ') + n.split('/').pop().split('#').pop(), n.includes('/') ? el('span', { class: 'small muted' }, ' (aus ' + n.split('/')[0] + '.zip)') : null);
     box.append(el('div', { class: 'card stack' }, el('b', {}, `Anhänge (${m.anh.length})`), pdf.map(btn), rest.length ? el('details', {}, el('summary', {}, `Weitere Dateien (${rest.length})`), el('div', { class: 'stack' }, rest.map(btn))) : null,
       el('button', { class: 'btn primary block', onclick: () => saveMailFolder(m) }, window.showDirectoryPicker ? '📁 Anhänge in Ordner speichern (Ordner wählen)' : '📁 Anhänge als Ordner speichern (ZIP)'),
       el('div', { class: 'small muted' }, `Ordnername: ${m.ordner.split('/').pop()}`)));
   }
+  if (m.links.length) {
+    const all = m.links.find(l => !l.name); const files = {};
+    for (const l of m.links.filter(l => l.name)) { const k = l.name.replace(/\.\w+$/, ''); (files[k] = files[k] || []).push(l); }
+    const short = n => n.includes('#') ? n.split('#').pop() : n;
+    box.append(el('div', { class: 'card stack' }, el('b', {}, `Pläne im Planportal (${Object.keys(files).length})`),
+      el('div', { class: 'small muted' }, 'Die Dateien hängen nicht an der Mail, sie liegen als Link im Portal. Die Links gelten meist nur 28 Tage. Also: herunterladen und unten zur Mail hinzufügen.'),
+      all ? el('a', { class: 'btn primary block', href: all.url, target: '_blank', rel: 'noopener' }, '⬇ Alle Dateien herunterladen (ZIP)') : null,
+      Object.entries(files).map(([k, ls]) => el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, el('span', { class: 'small', style: 'flex:1 1 220px' }, short(k)), ls.map(l => el('a', { class: 'chip', href: l.url, target: '_blank', rel: 'noopener' }, l.label.toUpperCase()))))));
+  }
+  const addInp = el('input', { type: 'file', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; toast('Dateien werden übernommen …', 4000);
+    const atts = await expandZips(await Promise.all(fs.map(async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()), type: f.type || mimeOf(f.name) }))));
+    const names = new Set(m.anh); for (const a of atts) { await MailFiles.put(m.ordner, a.name, new Blob([a.data], { type: a.type || mimeOf(a.name) })); names.add(a.name); }
+    mailSet(B, 'J' + m.row, [...names].join('\n')); await commit(`${atts.length} Dateien zur Mail hinzugefügt`); render(); } });
+  box.append(addInp, el('button', { class: 'btn block', onclick: () => addInp.click() }, '📎 Heruntergeladene Dateien hinzufügen (ZIP oder PDF)'));
   if (m.text) box.append(el('details', { class: 'card' }, el('summary', {}, 'Text der Mail'), el('div', { class: 'small', style: 'white-space:pre-wrap;max-height:60vh;overflow:auto' }, m.text)));
   if (isBoss() || m.by === S.me) box.append(el('button', { class: 'back', onclick: async () => { if (!confirmBox('Mail aus der Liste entfernen?')) return; for (const c of MAIL_COLS) B.set('Mails', c[0] + m.row, null); await MailFiles.del(m.ordner); await commit('Mail entfernt'); go('mails'); } }, 'Mail entfernen'));
   return box;
@@ -2325,15 +2373,15 @@ VIEWS.mails = ({ open, von, tab } = {}) => {
   box.addEventListener('drop', async e => { e.preventDefault(); box.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { toast('Mails werden gelesen …', 4000); await attachMailFiles(fs); go('mails'); } });
   if (!all.length) { box.append(el('div', { class: 'alert hi' }, 'Noch keine Mails angeheftet.')); return box; }
   const t = tab || 'mails';
-  box.append(el('div', { class: 'chips' }, el('button', { class: 'chip' + (t === 'mails' ? ' on' : ''), onclick: () => go('mails', { von }) }, `✉️ Mails (${all.length})`), el('button', { class: 'chip' + (t === 'pdf' ? ' on' : ''), onclick: () => go('mails', { tab: 'pdf', von }) }, `📄 Nur PDFs (${all.reduce((a, m) => a + m.anh.filter(n => /\.pdf$/i.test(n)).length, 0)})`), el('button', { class: 'chip' + (t === 'chg' ? ' on' : ''), onclick: () => go('mails', { tab: 'chg', von }) }, `! Änderungen (${all.filter(m => m.aenderung).length})`)));
+  box.append(el('div', { class: 'chips' }, el('button', { class: 'chip' + (t === 'mails' ? ' on' : ''), onclick: () => go('mails', { von }) }, `✉️ Mails (${all.length})`), el('button', { class: 'chip' + (t === 'pdf' ? ' on' : ''), onclick: () => go('mails', { tab: 'pdf', von }) }, `📄 Nur PDFs (${all.reduce((a, m) => a + pdfCount(m), 0)})`), el('button', { class: 'chip' + (t === 'chg' ? ' on' : ''), onclick: () => go('mails', { tab: 'chg', von }) }, `! Änderungen (${all.filter(m => m.aenderung).length})`)));
   // Absender-Filter
   const cnt = {}; for (const m of all) { const k = m.firma || m.von; cnt[k] = (cnt[k] || 0) + 1; }
   box.append(el('div', { class: 'chips' }, el('span', { class: 'small muted' }, 'Absender: '), el('button', { class: 'chip' + (!von ? ' on' : ''), onclick: () => go('mails', { tab }) }, 'alle'),
     Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('button', { class: 'chip' + (von === k ? ' on' : ''), onclick: () => go('mails', { tab, von: k }) }, `${k} (${n})`))));
   let list = all.filter(m => !von || (m.firma || m.von) === von); if (t === 'chg') list = list.filter(m => m.aenderung);
   if (t === 'pdf') {
-    const rows = []; for (const m of list) for (const n of m.anh.filter(n => /\.pdf$/i.test(n))) rows.push({ m, n });
-    box.append(el('div', { class: 'list' }, rows.map(({ m, n }) => el('button', { class: 'mailrow', onclick: () => openMailFile(m.ordner, n) }, el('div', { class: 'subj' }, '📄 ' + n.split('/').pop()), el('div', { class: 'small muted' }, `${m.datum ? fmtDate(m.datum) : ''} · ${m.firma || m.von} · ${m.betreff}`), el('div', { class: 'small' }, mailBadge(m))))));
+    const rows = []; for (const m of list) { for (const n of m.anh.filter(n => /\.pdf$/i.test(n))) rows.push({ m, n }); const have = new Set(m.anh.map(n => n.split('/').pop())); for (const l of m.links.filter(l => /\.pdf$/i.test(l.name) && !have.has(l.name))) rows.push({ m, n: l.name, url: l.url }); }
+    box.append(el('div', { class: 'list' }, rows.map(({ m, n, url }) => el('button', { class: 'mailrow', onclick: () => url ? window.open(url, '_blank', 'noopener') : openMailFile(m.ordner, n) }, el('div', { class: 'subj' }, (url ? '🔗 ' : '📄 ') + n.split('/').pop().split('#').pop() + (url ? ' (Link im Portal)' : '')), el('div', { class: 'small muted' }, `${m.datum ? fmtDate(m.datum) : ''} · ${m.firma || m.von} · ${m.betreff}`), el('div', { class: 'small' }, mailBadge(m))))));
     if (!rows.length) box.append(el('p', { class: 'muted' }, 'Keine PDFs.'));
     return box;
   }
@@ -2349,7 +2397,8 @@ function roomMailCard(nr) {
   const chg = ms.filter(m => m.aenderung);
   return el('div', { class: 'card stack' + (chg.length ? ' chgcard' : '') }, el('b', {}, chg.length ? `! ÄNDERUNG (${chg.length})` : `✉️ Mails zu diesem Raum (${ms.length})`),
     ms.map(m => el('div', { class: 'stack', style: 'gap:4px' }, el('button', { class: 'mailrow', onclick: () => go('mails', { open: m.row }) }, el('div', { class: 'small muted' }, (m.datum ? fmtDate(m.datum) : '') + ' · ' + (m.firma || m.von), m.aenderung ? el('span', { class: 'chg' }, ' ! ÄNDERUNG') : null), el('div', { class: 'subj' }, m.betreff), m.kurz ? el('div', { class: 'small' }, m.kurz) : null),
-      m.anh.filter(n => /\.pdf$/i.test(n)).map(n => el('button', { class: 'btn block file', onclick: () => openMailFile(m.ordner, n) }, '📄 ' + n.split('/').pop())))));
+      m.anh.filter(n => /\.pdf$/i.test(n)).map(n => el('button', { class: 'btn block file', onclick: () => openMailFile(m.ordner, n) }, '📄 ' + n.split('/').pop().split('#').pop())),
+      !m.anh.length && m.links.length ? el('button', { class: 'btn block', onclick: () => go('mails', { open: m.row }) }, '🔗 Pläne im Portal: herunterladen und hinzufügen') : null)));
 }
 </script>
 </body></html>

@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.17 (07.12.2026)';
+const APP_VERSION = '1.18 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2542,7 +2542,19 @@ const ONEDRIVE_DEFAULT = { clientId: '', tenant: 'organizations', folder: '' };
 // Eigener OneDrive-Pfad: Files.ReadWrite reicht (das hat die IT freigegeben). Nur ein Freigabe-Link braucht .All
 function odScopes() { return 'openid profile offline_access User.Read ' + (/^https?:\/\//i.test(odCfg().folder || '') ? 'Files.ReadWrite.All' : 'Files.ReadWrite'); }
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-function odCfg() { const c = { ...ONEDRIVE_DEFAULT, ...(LS.get('od', {}) || {}) }; c.tenant = (c.tenant || 'organizations').trim(); return c; }
+// Einstellungen stehen (unleserlich gemacht) in der Excel: Blatt Projekt, Zelle C18. So kennt jedes Gerät sie nach dem Laden der Excel.
+// Darin steht nur Ordner, Client-ID und Tenant-ID (kein Passwort, kein Schlüssel). Die Anmeldung macht jeder selbst bei Microsoft.
+const OD_CELL = 'C18', OD_KEY = 'naturbo-bautagebuch';
+function odXor(u8) { const k = new TextEncoder().encode(OD_KEY); return u8.map((b, i) => b ^ k[i % k.length]); }
+function odPack(o) { return 'nb1:' + btoa(String.fromCharCode(...odXor(new TextEncoder().encode(JSON.stringify(o))))); }
+function odUnpack(v) { try { if (!/^nb1:/.test(v || '')) return {}; return JSON.parse(new TextDecoder().decode(odXor(Uint8Array.from(atob(v.slice(4)), c => c.charCodeAt(0))))); } catch (e) { return {}; } }
+function odExcelCfg() { try { return S.book && S.book.has('Projekt') ? odUnpack(S.book.str('Projekt', OD_CELL)) : {}; } catch (e) { return {}; } }
+async function odStoreInExcel(o) {
+  if (!S.book) return;
+  if (S.book.str('Projekt', OD_CELL) === odPack(o)) return;
+  S.book.set('Projekt', 'B18', 'OneDrive (App-Einstellung, nicht ändern)'); S.book.set('Projekt', OD_CELL, odPack(o)); await commit();
+}
+function odCfg() { const x = odExcelCfg(); const l = LS.get('od', {}) || {}; const c = { ...ONEDRIVE_DEFAULT, ...x }; for (const k of ['clientId', 'tenant', 'folder']) if (l[k]) c[k] = l[k]; c.tenant = (c.tenant || 'organizations').trim(); return c; }
 function odReady() { const c = odCfg(); return !!(c.clientId && c.folder && /^https:/.test(location.href)); }
 function odRedirect() { return location.origin + location.pathname; }
 const b64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -2668,16 +2680,17 @@ function odSettingsCard() {
   const c = odCfg(); const t = LS.get('od_tok', null);
   const f = { clientId: el('input', { type: 'text', value: c.clientId, placeholder: 'z. B. 1a2b3c4d-…', autocomplete: 'off' }), tenant: el('input', { type: 'text', value: c.tenant === 'organizations' ? '' : c.tenant, placeholder: 'Verzeichnis-ID (Tenant-ID)', autocomplete: 'off' }), folder: el('input', { type: 'text', value: c.folder, placeholder: 'z. B. 00_Bautagebuch oder Link zum Ordner', autocomplete: 'off' }) };
   const st = el('p', { class: 'small muted' }, t?.refresh ? `Angemeldet${t.user ? ' als ' + t.user : ''}.` : 'Nicht angemeldet.');
-  const save = () => { LS.set('od', { clientId: f.clientId.value.trim(), tenant: f.tenant.value.trim() || 'organizations', folder: f.folder.value.trim() }); LS.set('od_base', null); };
+  const save = async () => { const o = { clientId: f.clientId.value.trim(), tenant: f.tenant.value.trim() || 'organizations', folder: f.folder.value.trim() }; LS.set('od', o); LS.set('od_base', null); if (o.clientId && o.folder) await odStoreInExcel(o); };
   return el('div', { class: 'card stack' }, el('b', {}, '☁️ OneDrive / SharePoint'),
-    el('p', { class: 'small muted', style: 'margin:0' }, 'Damit 💾 auch am Handy direkt in deinen OneDrive-Ordner speichert und die App beim Start die neueste Excel von dort holt. Einmal einrichten, die Werte kommen aus der App-Registrierung bei Microsoft (Anleitung in der App-Hilfe bzw. von der IT).'),
+    el('p', { class: 'small muted', style: 'margin:0' }, 'Damit 💾 auch am Handy direkt in deinen OneDrive-Ordner speichert und die App beim Start die neueste Excel von dort holt. Einmal einrichten: die Werte werden in der Excel gemerkt. Auf jedem anderen Gerät reicht es, die Excel zu laden und sich einmal bei Microsoft anzumelden.'),
+    odExcelCfg().clientId ? el('p', { class: 'small', style: 'margin:0' }, '✓ Einstellungen kommen aus der Excel.') : null,
     !/^https:/.test(location.href) ? el('div', { class: 'alert warn' }, 'Geht nur in der Web-App (https://naturbo-1.github.io/bautagebuch/), nicht in der Offline-Datei.') : null,
     el('div', {}, el('label', { class: 'f' }, 'Ordner im OneDrive (Pfad oder Freigabe-Link)'), f.folder),
     el('div', {}, el('label', { class: 'f' }, 'Anwendungs-ID (Client-ID)'), f.clientId),
     el('div', {}, el('label', { class: 'f' }, 'Verzeichnis-ID (Tenant-ID), leer lassen geht meist auch'), f.tenant),
     el('div', { class: 'row', style: 'flex-wrap:wrap' },
-      el('button', { class: 'btn primary', onclick: () => { save(); toast('Gespeichert'); go('ki'); } }, 'Speichern'),
-      el('button', { class: 'btn', onclick: async () => { save(); if (!(await odAccess())) { await odLogin('test'); return; } st.textContent = 'Teste …'; try { LS.set('od_base', null); const base = await odBase(); const n = await odList(base, ''); st.textContent = `✓ Verbunden. Im Ordner liegen ${n.size} Einträge${[...n].some(x => /\.xlsx$/i.test(x)) ? ', darunter eine Excel' : ''}.`; } catch (e) { st.textContent = '✕ ' + e.message; if (e.login) await odLogin('test'); } } }, 'Anmelden & testen'),
+      el('button', { class: 'btn primary', onclick: async () => { await save(); toast('Gespeichert, auch in der Excel. Excel einmal speichern (💾), dann kennt jedes Gerät den Ordner.', 7000); go('ki'); } }, 'Speichern'),
+      el('button', { class: 'btn', onclick: async () => { await save(); if (!(await odAccess())) { await odLogin('test'); return; } st.textContent = 'Teste …'; try { LS.set('od_base', null); const base = await odBase(); const n = await odList(base, ''); st.textContent = `✓ Verbunden. Im Ordner liegen ${n.size} Einträge${[...n].some(x => /\.xlsx$/i.test(x)) ? ', darunter eine Excel' : ''}.`; } catch (e) { st.textContent = '✕ ' + e.message; if (e.login) await odLogin('test'); } } }, 'Anmelden & testen'),
       t ? el('button', { class: 'back', onclick: () => { odLogout(); go('ki'); } }, 'Abmelden') : null),
     st,
     el('details', {}, el('summary', {}, 'So bekommst du die Client-ID (ca. 5 Minuten, am PC)'), el('ol', { class: 'small' },

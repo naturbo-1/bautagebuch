@@ -178,6 +178,11 @@ body.printing #report{display:block;background:#fff;color:#2b1d17}
   .rooms{grid-template-columns:repeat(auto-fill,minmax(170px,1fr))}
 }
 .room .chg{color:var(--warn-fg)!important;display:inline-block;margin-top:4px;font-size:.72rem}
+header.top .hbtn{background:var(--card);border:1px solid var(--line);border-radius:999px;width:38px;height:38px;font-size:1.05rem;line-height:1;cursor:pointer;flex:none;position:relative;padding:0}
+header.top .hbtn.dirty::after{content:"";position:absolute;top:2px;right:2px;width:10px;height:10px;border-radius:50%;background:var(--warn)}
+header.top{gap:8px}
+header.top .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:480px){header.top img{height:22px}header.top .who{max-width:28%;padding:6px 8px}header.top .hbtn{width:34px;height:34px;font-size:.95rem}}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -197,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.11 (07.12.2026)';
+const APP_VERSION = '1.12 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -739,7 +744,32 @@ function header() {
   return el('header', { class: 'top' },
     el('img', { src: LOGO, alt: 'naturbo', onclick: () => go('home'), style: 'cursor:pointer' }),
     el('div', { class: 'meta' }, el('b', { text: p.name || 'Neues Bauvorhaben' }), `${WTAG[S.date.getDay()].slice(0, 2)} ${fmtDate(S.date)} · KW ${isoWeek(S.date)}`),
+    el('button', { class: 'hbtn' + (S.unsaved ? ' dirty' : ''), title: 'Alles speichern', 'aria-label': 'Alles speichern', onclick: quickSave }, '💾'),
+    el('button', { class: 'hbtn', title: 'Planstand teilen (ZIP mit allem)', 'aria-label': 'Planstand teilen', onclick: quickShare }, '📤'),
     el('button', { class: 'who', onclick: () => go('ichbin') }, S.me ? S.me.split(' ')[0] : 'Ich bin …'));
+}
+async function quickSave(e) {
+  // Ein Klick: alles in den gewählten Ordner (Chrome/Edge am PC), sonst Paket als ZIP
+  const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳';
+  try {
+    const r = window.showDirectoryPicker ? await saveToFolder(false) : false;
+    if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } }
+  } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
+  finally { render(); }
+}
+async function quickShare(e) {
+  // Kompletter Planstand: Excel + alle Originalfotos + alle Mail-Anhänge als ein ZIP
+  const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳'; toast('Planstand wird gepackt …', 6000);
+  try {
+    const base = S.book.name.replace(/\.xlsx$/i, ''); const { blob } = await buildPackage(true);
+    const name = `${base}_Planstand_${isoDate(new Date())}.zip`; const file = new File([blob], name, { type: 'application/zip' });
+    const cp = (await IDB.photos()).filter(p => p.copy).length;
+    if (cp) toast(`Achtung: ${cp} Fotos fehlen als Original (nur Vorschau in der Excel). Unter „Speichern & Teilen“ Originalfotos laden.`, 8000);
+    let done = false;
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Planstand ' + (S.model.projekt.name || '') }); done = true; toast('Geteilt ✓'); } catch (x) { if (x.name === 'AbortError') done = true; } }
+    if (!done && await saveFile(name, blob)) toast(`Gespeichert: ${name} (${Math.round(blob.size / 1e6)} MB). Jetzt per Mail, OneDrive oder WhatsApp weitergeben.`, 8000);
+  } catch (x) { toast('Teilen ging nicht: ' + x.message, 6000); }
+  finally { render(); }
 }
 function backBtn(to = 'home', label = '← Zurück') { return el('button', { class: 'back', onclick: () => go(to) }, label); }
 function bottomBar(...btns) { return el('div', { class: 'sticky-bottom' }, el('div', { class: 'inner' }, ...btns)); }

@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.14 (07.12.2026)';
+const APP_VERSION = '1.15 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -756,21 +756,27 @@ async function quickSave(e) {
     if (odReady()) { r = await odSave(); if (r === null) return; }
     if (r === false && window.showDirectoryPicker) r = await saveToFolder(false);
     if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
-    if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } }
+    if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } }
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
   finally { render(); }
 }
 async function quickShare(e) {
-  // Kompletter Planstand: Excel + alle Originalfotos + alle Mail-Anhänge als ein ZIP
-  const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳'; toast('Planstand wird gepackt …', 6000);
+  // Kompletter Planstand: Excel + alle Originalfotos + alle Mail-Anhänge als ein ZIP.
+  // Am PC: erst Speicherort wählen, dann packen. Am Handy: packen und teilen.
+  const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳';
   try {
-    const base = S.book.name.replace(/\.xlsx$/i, ''); const { blob } = await buildPackage(true);
-    const name = `${base}_Planstand_${isoDate(new Date())}.zip`; const file = new File([blob], name, { type: 'application/zip' });
+    const base = S.book.name.replace(/\.xlsx$/i, ''); const name = `${base}_Planstand_${isoDate(new Date())}.zip`;
     const cp = (await IDB.photos()).filter(p => p.copy).length;
     if (cp) toast(`Achtung: ${cp} Fotos fehlen als Original (nur Vorschau in der Excel). Unter „Speichern & Teilen“ Originalfotos laden.`, 8000);
-    let done = false;
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Planstand ' + (S.model.projekt.name || '') }); done = true; toast('Geteilt ✓'); } catch (x) { if (x.name === 'AbortError') done = true; } }
-    if (!done && await saveFile(name, blob)) toast(`Gespeichert: ${name} (${Math.round(blob.size / 1e6)} MB). Jetzt per Mail, OneDrive oder WhatsApp weitergeben.`, 8000);
+    const pack = async () => { toast('Planstand wird gepackt …', 8000); return (await buildPackage(true)).blob; };
+    const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+    if (mobile && navigator.canShare) {
+      const blob = await pack(); const file = new File([blob], name, { type: 'application/zip' });
+      if (navigator.canShare({ files: [file] })) { try { await navigator.share({ files: [file], title: 'Planstand ' + (S.model.projekt.name || '') }); toast('Geteilt ✓'); return; } catch (x) { if (x.name === 'AbortError') return; } }
+      if (await saveFile(name, blob)) toast(`Gespeichert: ${name} (${Math.round(blob.size / 1e6)} MB).`, 8000);
+      return;
+    }
+    if (await saveFile(name, pack)) toast(`Planstand gespeichert: ${name}. Jetzt per Mail, OneDrive oder Stick weitergeben.`, 8000);
   } catch (x) { toast('Teilen ging nicht: ' + x.message, 6000); }
   finally { render(); }
 }
@@ -1056,7 +1062,7 @@ function pwView(name) {
       box.textContent = '';
       box.append(el('h1', {}, '✓ Passwort festgelegt'),
         el('p', {}, 'Wichtig: Speichere jetzt die Excel und ersetze damit deine bisherige Datei (z. B. im OneDrive). Dann gilt dasselbe Passwort auf jedem Gerät.'),
-        el('button', { class: 'btn primary big block', onclick: async () => { const bl = new Blob([await S.book.bytes()], { type: XLSX_MIME }); if (await saveFile(S.book.name, bl)) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); go('home'); } } }, '📄 Excel jetzt speichern'),
+        el('button', { class: 'btn primary big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await S.book.bytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); go('home'); } } }, '📄 Excel jetzt speichern'),
         el('button', { class: 'btn block', onclick: () => go('home') }, 'Später'));
       return;
     }
@@ -1702,18 +1708,26 @@ function noFolderText() {
 }
 
 /* ================= Speichern & Teilen ================= */
-async function saveFile(name, blob) {
+async function saveFile(name, blobOrFn) {
+  // blobOrFn: fertige Datei oder Funktion, die sie erst baut. Der Speichern-Dialog kommt ZUERST,
+  // denn Chrome/Edge zeigen ihn nur direkt nach dem Klick (sonst landet alles in „Downloads“).
+  const make = async () => typeof blobOrFn === 'function' ? await blobOrFn() : blobOrFn;
   if (S.dl) {
+    const blob = await make();
     try { await S.dl.save({ filename: name, data: blob }); return true; }
     catch (e) { if (e && e.code === 'declined') return false; if (e && !['unavailable', 'not_granted', 'capability_disabled', 'capability_removed'].includes(e.code)) { toast('Speichern ging nicht: ' + (e.message || e.code), 5000); return false; } }
+    return dlLink(name, blob);
   }
   if (window.showSaveFilePicker) {
     // Chrome/Edge am PC: Speicherort selbst wählen
-    try { const ext = (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase(); const fh = await window.showSaveFilePicker({ suggestedName: name, id: 'naturbo-save', types: ext ? [{ description: ext.toUpperCase(), accept: { [blob.type || 'application/octet-stream']: ['.' + ext] } }] : undefined }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return true; }
-    catch (e) { if (e.name === 'AbortError') return false; /* sonst normaler Download */ }
+    let fh = null;
+    try { const ext = (/\.(\w+)$/.exec(name)?.[1] || '').toLowerCase(); const mime = { zip: 'application/zip', xlsx: XLSX_MIME, html: 'text/html', pdf: 'application/pdf' }[ext] || 'application/octet-stream'; fh = await window.showSaveFilePicker({ suggestedName: name, id: 'naturbo-save', types: ext ? [{ description: ext.toUpperCase(), accept: { [mime]: ['.' + ext] } }] : undefined }); }
+    catch (e) { if (e.name === 'AbortError') return false; console.warn('Speichern-Dialog:', e); toast('Der Speichern-Dialog ging hier nicht auf, die Datei kommt in „Downloads“.', 6000); }
+    if (fh) { const blob = await make(); const w = await fh.createWritable(); await w.write(blob); await w.close(); return true; }
   }
-  const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 5000); return true;
+  return dlLink(name, await make());
 }
+function dlLink(name, blob) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000); return true; }
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 async function buildPackage(all) {
   const zip = new JSZip(); const bytes = await S.book.bytes();
@@ -1782,7 +1796,7 @@ VIEWS.export = () => {
   const origHint = el('div');
   IDB.photos().then(ps => { const n = ps.filter(p => !p.exported && !p.copy).length; const cp = ps.filter(p => p.copy).length; info.textContent = `${S.unsaved || 0} Änderungen in der Excel, ${n} neue Fotos noch nicht gespeichert (${ps.length - cp} Originalfotos auf dem Gerät).`;
     if (cp) origHint.append(el('div', { class: 'alert hi stack' }, el('div', {}, el('b', {}, `${cp} Fotos sind auf diesem Gerät nur als kleine Vorschau aus der Excel da.`), ' Die Originale werden nur gespeichert, wenn sie auf dem Gerät sind. Lade sie einmal aus dem Paket (ZIP). Deine Excel bleibt dabei, wie sie ist.'), origButton())); });
-  const zipSave = async () => { const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } };
+  const zipSave = async () => { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } };
   const dn = LS.get('saveDirName', '');
   box.append(backBtn(), el('h1', {}, 'Speichern & Teilen'), info, origHint,
     odReady() ? el('div', { class: 'card stack' },
@@ -1794,9 +1808,9 @@ VIEWS.export = () => {
       dn ? el('button', { class: 'back', onclick: async () => { const r = await saveToFolder(true); if (r === false) await zipSave(); render(); } }, 'Anderen Ordner wählen') : null,
       el('p', { class: 'small muted', style: 'margin:0' }, 'Die Excel wird im Ordner ersetzt. Neue Fotos kommen in die Raumordner „Fotos_…“, Mail-Anhänge in „Mails/…“. Vorhandene Dateien bleiben. Am besten deinen Projektordner im OneDrive wählen.')) : null,
     el('button', { class: 'btn ' + (window.showDirectoryPicker || odReady() ? '' : 'primary ') + 'big block', onclick: async e => {
-      e.target.disabled = true; try { const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } } finally { e.target.disabled = false; }
+      e.target.disabled = true; try { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } } finally { e.target.disabled = false; }
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
-    el('button', { class: 'btn big block', onclick: async () => { const b = new Blob([await S.book.bytes()], { type: XLSX_MIME }); if (await saveFile(S.book.name, b)) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
+    el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await S.book.bytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
   if (navigator.canShare) box.append(el('button', { class: 'btn big block', onclick: async () => {
     try {
@@ -1807,7 +1821,7 @@ VIEWS.export = () => {
       await navigator.share({ files, title: 'Bautagebuch ' + (S.model.projekt.name || '') }); await markExported(files[0] === file ? ps : []); toast('Geteilt ✓');
     } catch (e) { if (e.name !== 'AbortError') toast('Teilen ging nicht: ' + e.message, 5000); }
   } }, '📤 Teilen (Outlook, OneDrive, WhatsApp …)'));
-  box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; const { blob } = await buildPackage(true); await saveFile(`${base}_alle_Fotos_${isoDate(new Date())}.zip`, blob); e.target.disabled = false; } }, 'Alle Fotos noch einmal (ZIP)'));
+  box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; await saveFile(`${base}_alle_Fotos_${isoDate(new Date())}.zip`, async () => (await buildPackage(true)).blob); e.target.disabled = false; } }, 'Alle Fotos noch einmal (ZIP)'));
   const fi = el('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: async e => { let n = 0; for (const f of e.target.files) { const old = await IDB.photo(f.name); if (!old || old.copy) { await IDB.putPhoto({ name: f.name, blob: f, folder: old ? old.folder : 'Fotos', room: '', taken: f.lastModified, by: '', exported: true }); n++; } } toast(`${n} Fotos für Berichte geladen`); } });
   box.append(el('h2', {}, 'Vom Kollegen'), mergeButton());
   box.append(el('h2', {}, 'Fotos für Berichte'), el('p', { class: 'small muted' }, 'Fotos von anderen Geräten (aus den Raumordnern) hier laden, damit sie im PDF erscheinen. Der Dateiname muss gleich sein.'), fi, el('button', { class: 'btn block', onclick: () => fi.click() }, '🖼 Fotos laden'));
@@ -1943,7 +1957,7 @@ async function showReport(o) {
   page.append(el('div', { class: 'foot' }, 'naturbo Lehm GmbH | Anger 1b | 87657 Görisried | 08302 764400-0 | info@naturbo.de'));
   const close = () => { document.body.classList.remove('printing'); r.textContent = ''; urls.forEach(u => URL.revokeObjectURL(u)); };
   const fname = `${safeName(m.projekt.name || 'Bautagebuch')}_${o.profil === 'Ein Protokoll' ? safeName(o.sheet) : 'Bericht'}_${isoDate(new Date())}`;
-  r.append(el('div', { class: 'rbar' }, el('button', { class: 'btn', onclick: close }, '← Zurück'), el('button', { class: 'btn primary', onclick: () => { try { window.print(); } catch (e) { toast('Drucken geht hier nicht. Nimm „Als Datei“.'); } } }, '🖨 Drucken / als PDF'), el('button', { class: 'btn', onclick: async () => { const html = await reportHtml(page); saveFile(fname + '.html', new Blob([html], { type: 'text/html' })); } }, '💾 Als Datei')), page);
+  r.append(el('div', { class: 'rbar' }, el('button', { class: 'btn', onclick: close }, '← Zurück'), el('button', { class: 'btn primary', onclick: () => { try { window.print(); } catch (e) { toast('Drucken geht hier nicht. Nimm „Als Datei“.'); } } }, '🖨 Drucken / als PDF'), el('button', { class: 'btn', onclick: async () => { saveFile(fname + '.html', async () => new Blob([await reportHtml(page)], { type: 'text/html' })); } }, '💾 Als Datei')), page);
   document.body.classList.add('printing'); window.scrollTo(0, 0);
 }
 async function reportHtml(page) {
@@ -2415,7 +2429,7 @@ async function saveMailFolder(m) {
     } catch (e) { if (e.name === 'AbortError') return; }
   }
   const z = new JSZip(); for (const f of files) z.file(folder + '/' + f.name, f.blob, { binary: true });
-  await saveFile(folder + '.zip', await z.generateAsync({ type: 'blob', compression: 'STORE' }));
+  await saveFile(folder + '.zip', () => z.generateAsync({ type: 'blob', compression: 'STORE' }));
 }
 
 /* ---------- Ansichten ---------- */

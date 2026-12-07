@@ -175,7 +175,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.7 (04.12.2026)';
+const APP_VERSION = '1.8 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -955,6 +955,14 @@ VIEWS.home = () => {
   return box;
 };
 
+/* ---------- Aktuelle Excel laden (am Anfang immer anbieten) ---------- */
+function loadCurrentCard(after = () => go('ichbin')) {
+  const inp = el('input', { type: 'file', accept: '.xlsx,.zip,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (!f) return; await openFile(f); if (S.book) setTimeout(after, 30); } });
+  return el('div', { class: 'card stack' }, inp,
+    el('button', { class: 'btn primary block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
+    el('div', { class: 'small muted' }, 'Gerade offen: ' + (S.book?.name || '–') + '. Lade zuerst die neueste Excel (z. B. aus dem OneDrive), dann gelten dein Zugang und dein Passwort von dort.'));
+}
+
 /* ---------- Ich bin … ---------- */
 VIEWS.ichbin = ({ pick } = {}) => {
   const box = el('div', { class: 'stack' });
@@ -965,7 +973,7 @@ VIEWS.ichbin = ({ pick } = {}) => {
   const choose = p => { if (needsPw(p.name)) go('ichbin', { pick: p.name }); else { setMe(p.name); toast('Hallo ' + p.name.split(' ')[0] + '!'); go('home'); } };
   const row = p => el('div', { style: 'padding:0' }, el('button', { class: 'btn block', style: 'border:0;border-radius:0;justify-content:flex-start;min-height:64px;text-align:left', onclick: () => choose(p) },
     el('span', {}, el('b', {}, p.name, needsPw(p.name) ? ' 🔒' : ''), el('br'), el('span', { class: 'small muted' }, [p.firma, zugOf(p.name)?.rolle || p.position].filter(Boolean).join(' · ')))));
-  box.append(el('h1', {}, 'Wer bist du?'), el('p', { class: 'muted' }, 'Name antippen. Mit 🔒 braucht es ein Passwort (Chef, Büro, Bauleitung).'));
+  box.append(loadCurrentCard(), el('h1', {}, 'Wer bist du?'), el('p', { class: 'muted' }, 'Name antippen. Mit 🔒 braucht es ein Passwort (Chef, Büro, Bauleitung).'));
   if (mit.length) box.append(el('div', { class: 'list' }, mit.map(row)));
   if (rest.length) box.append(el('details', {}, el('summary', {}, `Weitere Personen (${rest.length})`), el('div', { class: 'list' }, rest.map(row))));
   box.append(el('details', {}, el('summary', {}, 'Nicht in der Liste? Neu anlegen'), personForm(p => { setMe(p.name); go('home'); }, 'Ich bin neu – anlegen')));
@@ -985,6 +993,14 @@ function pwView(name) {
       if (pw !== b.value) { msg.textContent = 'Die beiden Eingaben sind verschieden.'; return; }
       if (!S.book.str('Zugänge', 'P6')) S.book.set('Zugänge', 'P6', 'Passwort (verschlüsselt)');
       S.book.set('Zugänge', 'P' + z.row, await pwHash(name, pw)); await commit('Passwort festgelegt');
+      setMe(name, true);
+      // Gleich in die Excel speichern, damit das Passwort überall gilt
+      box.textContent = '';
+      box.append(el('h1', {}, '✓ Passwort festgelegt'),
+        el('p', {}, 'Wichtig: Speichere jetzt die Excel und ersetze damit deine bisherige Datei (z. B. im OneDrive). Dann gilt dasselbe Passwort auf jedem Gerät.'),
+        el('button', { class: 'btn primary big block', onclick: async () => { const bl = new Blob([await S.book.bytes()], { type: XLSX_MIME }); if (await saveFile(S.book.name, bl)) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); go('home'); } } }, '📄 Excel jetzt speichern'),
+        el('button', { class: 'btn block', onclick: () => go('home') }, 'Später'));
+      return;
     }
     setMe(name, true); toast('Hallo ' + name.split(' ')[0] + '!'); go('home');
   };
@@ -992,7 +1008,9 @@ function pwView(name) {
   b.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
   box.append(backBtn('ichbin', '← Andere Person'), el('h1', {}, '🔒 ' + name),
     el('p', { class: 'muted' }, hasPw ? 'Passwort eingeben. Danach fragt die App heute auf diesem Gerät nicht mehr.' : 'Erster Start: Leg jetzt dein Passwort fest. Es wird nur verschlüsselt in der Excel gespeichert.'),
-    a, hasPw ? null : b, msg, el('button', { class: 'btn primary big block', onclick: ok }, hasPw ? 'Anmelden' : 'Passwort festlegen'));
+    a, hasPw ? null : b, msg, el('button', { class: 'btn primary big block', onclick: ok }, hasPw ? 'Anmelden' : 'Passwort festlegen'),
+    hasPw ? null : el('div', { class: 'alert warn' }, 'Du hast schon ein Passwort? Dann ist hier noch eine ältere Excel offen. Lade zuerst die aktuelle Excel:'),
+    hasPw ? null : loadCurrentCard(() => go('ichbin', zugOf(name) ? { pick: name } : {})));
   setTimeout(() => a.focus(), 50);
   return box;
 }

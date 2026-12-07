@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.13 (07.12.2026)';
+const APP_VERSION = '1.14 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -752,7 +752,10 @@ async function quickSave(e) {
   // Ein Klick: alles in den gewählten Ordner (Chrome/Edge am PC), sonst Paket als ZIP
   const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳';
   try {
-    const r = window.showDirectoryPicker ? await saveToFolder(false) : false;
+    let r = false;
+    if (odReady()) { r = await odSave(); if (r === null) return; }
+    if (r === false && window.showDirectoryPicker) r = await saveToFolder(false);
+    if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
     if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } }
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
   finally { render(); }
@@ -1013,7 +1016,8 @@ VIEWS.home = () => {
 function loadCurrentCard(after = () => go('ichbin')) {
   const inp = el('input', { type: 'file', accept: '.xlsx,.zip,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (!f) return; await openFile(f); if (S.book) setTimeout(after, 30); } });
   return el('div', { class: 'card stack' }, inp,
-    el('button', { class: 'btn primary block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
+    odReady() ? el('button', { class: 'btn primary block', onclick: async () => { await odOpenLatest(); if (S.book) setTimeout(after, 30); } }, '☁️ Neueste Excel aus OneDrive laden') : null,
+    el('button', { class: 'btn ' + (odReady() ? '' : 'primary ') + 'block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
     el('div', { class: 'small muted' }, 'Gerade offen: ' + (S.book?.name || '–') + '. Lade zuerst die neueste Excel (z. B. aus dem OneDrive), dann gelten dein Zugang und dein Passwort von dort.'));
 }
 
@@ -1687,8 +1691,15 @@ VIEWS.ki = () => {
     el('button', { class: 'btn block', onclick: () => { LS.set('dayok', ''); LS.set('me', null); S.me = null; go('home'); } }, 'Person und Datum neu wählen'),
     el('button', { class: 'btn warn block', onclick: async () => { if (!confirmBox('Alles auf diesem Gerät löschen (Datei-Kopie, Fotos, Entwürfe)? Vorher speichern!')) return; await IDB.del('wb'); for (const p of await IDB.photos()) await IDB.delPhoto(p.name); ['entry', 'prot', 'unsaved'].forEach(k => LS.set(k, null)); location.reload(); } }, 'Alles auf diesem Gerät löschen'),
     el('p', { class: 'small muted' }, 'Version ' + APP_VERSION));
+  box.insertBefore(odSettingsCard(), box.querySelector('h2'));
   return box;
 };
+function browserName() { const u = navigator.userAgent; return /Firefox\//.test(u) ? 'Firefox' : /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'Dieser Browser'; }
+function noFolderText() {
+  const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+  return mobile ? `Am Handy kann kein Browser direkt in einen Ordner schreiben. Die Datei landet in „Downloads“. Direkt in den Projektordner geht es über ☁️ OneDrive (KI & Einstellungen) oder über 📤 Teilen → OneDrive.`
+    : `${browserName()} kann nicht direkt in einen Ordner speichern, darum landet alles im Download-Ordner. Bitte die App in Chrome oder Edge öffnen (gleiche Adresse), dann wählst du einmal den Projektordner und 💾 speichert immer dorthin.`;
+}
 
 /* ================= Speichern & Teilen ================= */
 async function saveFile(name, blob) {
@@ -1745,7 +1756,7 @@ async function writePath(dir, path, blob, overwrite) {
   const fh = await d.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return true;
 }
 async function saveToFolder(choose) {
-  if (!window.showDirectoryPicker) { toast('Ordner wählen geht nur in Chrome oder Edge am PC. Ich speichere das Paket als ZIP.', 6000); return false; }
+  if (!window.showDirectoryPicker) { toast(noFolderText(), 9000); return false; }
   let dir = choose ? null : await IDB.get('saveDir');
   try {
     if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null;
@@ -1774,11 +1785,15 @@ VIEWS.export = () => {
   const zipSave = async () => { const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } };
   const dn = LS.get('saveDirName', '');
   box.append(backBtn(), el('h1', {}, 'Speichern & Teilen'), info, origHint,
+    odReady() ? el('div', { class: 'card stack' },
+      el('button', { class: 'btn primary big block', onclick: async e => { e.target.disabled = true; try { await odSave(); } finally { e.target.disabled = false; render(); } } }, '☁️ Ins OneDrive speichern'),
+      el('p', { class: 'small muted', style: 'margin:0' }, 'Excel wird im OneDrive-Ordner ersetzt, neue Fotos und Mail-Anhänge kommen in ihre Unterordner. Geht auch am Handy.')) : null,
+    !window.showDirectoryPicker ? el('div', { class: 'alert warn' }, noFolderText()) : null,
     window.showDirectoryPicker ? el('div', { class: 'card stack' },
       el('button', { class: 'btn primary big block', onclick: async e => { e.target.disabled = true; try { const r = await saveToFolder(false); if (r === false) await zipSave(); } finally { e.target.disabled = false; render(); } } }, dn ? `📁 In Ordner „${dn}“ speichern` : '📁 In Ordner speichern (Ordner wählen)'),
       dn ? el('button', { class: 'back', onclick: async () => { const r = await saveToFolder(true); if (r === false) await zipSave(); render(); } }, 'Anderen Ordner wählen') : null,
       el('p', { class: 'small muted', style: 'margin:0' }, 'Die Excel wird im Ordner ersetzt. Neue Fotos kommen in die Raumordner „Fotos_…“, Mail-Anhänge in „Mails/…“. Vorhandene Dateien bleiben. Am besten deinen Projektordner im OneDrive wählen.')) : null,
-    el('button', { class: 'btn ' + (window.showDirectoryPicker ? '' : 'primary ') + 'big block', onclick: async e => {
+    el('button', { class: 'btn ' + (window.showDirectoryPicker || odReady() ? '' : 'primary ') + 'big block', onclick: async e => {
       e.target.disabled = true; try { const { blob, ps } = await buildPackage(false); if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, blob)) { await markExported(ps); toast('Paket gespeichert ✓'); } } finally { e.target.disabled = false; }
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
     el('button', { class: 'btn big block', onclick: async () => { const b = new Blob([await S.book.bytes()], { type: XLSX_MIME }); if (await saveFile(S.book.name, b)) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
@@ -1948,6 +1963,8 @@ async function boot() {
   } catch (e) { console.error(e); toast('Gespeicherte Datei ließ sich nicht laden. Bitte Excel neu öffnen.', 6000); }
   S.entry = LS.get('entry', null);
   render();
+  // Rückkehr von der Microsoft-Anmeldung: begonnene Aktion fortsetzen
+  try { const od = await odHandleRedirect(); if (od) { if (od.after === 'save' && S.book) await odSave(); else if (od.after === 'open') { await odOpenLatest(); } else if (od.after === 'test') go('ki'); render(); } } catch (e) { console.error(e); }
   // Alter Test (nur Raum 815) auf dem Gerät? Dann gleich das ganze Bauvorhaben laden.
   if (S.book && /^Test_/.test(S.book.name) && typeof EGG_B64 !== 'undefined' && EGG_B64) { await openProjekt(); return; }
   if (S.book && /^Test_Projekt/.test(S.book.name)) loadBeispielFotos();
@@ -2490,6 +2507,159 @@ function roomMailCard(nr) {
     ms.map(m => el('div', { class: 'stack', style: 'gap:4px' }, el('button', { class: 'mailrow', onclick: () => go('mails', { open: m.row }) }, el('div', { class: 'small muted' }, (m.datum ? fmtDate(m.datum) : '') + ' · ' + (m.firma || m.von), m.aenderung ? el('span', { class: 'chg' }, ' ! ÄNDERUNG') : null), el('div', { class: 'subj' }, m.betreff), m.kurz ? el('div', { class: 'small' }, m.kurz) : null),
       m.anh.filter(n => /\.pdf$/i.test(n)).map(n => el('button', { class: 'btn block file', onclick: () => openMailFile(m.ordner, n) }, '📄 ' + n.split('/').pop().split('#').pop())),
       !m.anh.length && m.links.length ? el('button', { class: 'btn block', onclick: () => go('mails', { open: m.row }) }, '🔗 Pläne im Portal: herunterladen und hinzufügen') : null)));
+}
+</script>
+<script>/* ================= OneDrive / SharePoint direkt (Microsoft-Anmeldung) =================
+   Ohne Zusatzbibliothek: OAuth 2.0 mit PKCE (Single-Page-App), danach Microsoft Graph.
+   Nötig: eine App-Registrierung (SPA) mit Umleitungs-URI = Adresse dieser App. Client-ID und Tenant-ID
+   stehen in den Einstellungen (oder fest in ONEDRIVE_DEFAULT). Kein Geheimnis, kein Server. */
+const ONEDRIVE_DEFAULT = { clientId: '', tenant: 'organizations', folder: '' };
+const OD_SCOPES = 'openid profile offline_access User.Read Files.ReadWrite.All';
+const GRAPH = 'https://graph.microsoft.com/v1.0';
+function odCfg() { const c = { ...ONEDRIVE_DEFAULT, ...(LS.get('od', {}) || {}) }; c.tenant = (c.tenant || 'organizations').trim(); return c; }
+function odReady() { const c = odCfg(); return !!(c.clientId && c.folder && /^https:/.test(location.href)); }
+function odRedirect() { return location.origin + location.pathname; }
+const b64url = u8 => btoa(String.fromCharCode(...u8)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function odLogin(after) {
+  const c = odCfg(); if (!c.clientId) { toast('Erst unter „KI & Einstellungen → OneDrive“ die Client-ID eintragen.', 6000); return; }
+  const ver = b64url(crypto.getRandomValues(new Uint8Array(48))); const state = b64url(crypto.getRandomValues(new Uint8Array(16)));
+  const ch = b64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver))));
+  LS.set('od_pkce', { ver, state, after: after || '', view: S.view });
+  const q = new URLSearchParams({ client_id: c.clientId, response_type: 'code', redirect_uri: odRedirect(), response_mode: 'query', scope: OD_SCOPES, code_challenge: ch, code_challenge_method: 'S256', state, prompt: 'select_account' });
+  location.assign(`https://login.microsoftonline.com/${encodeURIComponent(c.tenant)}/oauth2/v2.0/authorize?${q}`);
+}
+async function odToken(body) {
+  const c = odCfg();
+  const r = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.tenant)}/oauth2/v2.0/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: c.clientId, scope: OD_SCOPES, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(odErrText(j));
+  const t = { access: j.access_token, refresh: j.refresh_token || LS.get('od_tok', {})?.refresh, exp: Date.now() + (j.expires_in || 3600) * 1000 };
+  try { const p = JSON.parse(atob(j.id_token?.split('.')[1]?.replace(/-/g, '+').replace(/_/g, '/') || '') || '{}'); if (p.name || p.preferred_username) t.user = p.name || p.preferred_username; else t.user = LS.get('od_tok', {})?.user; } catch (e) { t.user = LS.get('od_tok', {})?.user; }
+  LS.set('od_tok', t); return t;
+}
+function odErrText(j) {
+  const d = (j.error_description || j.error?.message || j.error || '').toString();
+  if (/AADSTS65001|AADSTS90094|admin|Administrator/i.test(d)) return 'Die Firma muss die App einmal freigeben (Administratorzustimmung). Bitte die IT-Anleitung an die IT geben.';
+  if (/AADSTS700016|not found in the directory/i.test(d)) return 'Die Client-ID ist in diesem Microsoft-Konto nicht bekannt. Client-ID und Tenant-ID prüfen.';
+  if (/AADSTS50011|redirect/i.test(d)) return 'Die Adresse der App ist in der App-Registrierung nicht eingetragen (Umleitungs-URI, Typ „Single-Page-Anwendung“).';
+  if (/AADSTS9002326|cross-origin|Single-Page/i.test(d)) return 'Die Umleitungs-URI muss als „Single-Page-Anwendung (SPA)“ eingetragen sein, nicht als „Web“.';
+  return d.split('\n')[0].slice(0, 220) || 'Anmeldung fehlgeschlagen.';
+}
+async function odHandleRedirect() {
+  // Rückkehr von der Microsoft-Anmeldung: ?code=…&state=…
+  const u = new URL(location.href); const code = u.searchParams.get('code'), state = u.searchParams.get('state'), err = u.searchParams.get('error');
+  if (!code && !err) return null;
+  const p = LS.get('od_pkce', null); history.replaceState(null, '', odRedirect() + location.hash); LS.set('od_pkce', null);
+  if (err) { toast('Microsoft-Anmeldung: ' + odErrText({ error_description: u.searchParams.get('error_description') || err }), 9000); return null; }
+  if (!p || p.state !== state) { toast('Anmeldung abgelaufen, bitte noch einmal.', 5000); return null; }
+  try { const t = await odToken({ grant_type: 'authorization_code', code, redirect_uri: odRedirect(), code_verifier: p.ver }); toast('Angemeldet bei Microsoft' + (t.user ? ': ' + t.user : '') + ' ✓', 4000); return p; }
+  catch (e) { toast(e.message, 9000); return null; }
+}
+async function odAccess() {
+  const t = LS.get('od_tok', null);
+  if (t?.access && t.exp > Date.now() + 60000) return t.access;
+  if (t?.refresh) { try { return (await odToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access; } catch (e) { /* neu anmelden */ } }
+  return null;
+}
+function odLogout() { LS.set('od_tok', null); toast('Von Microsoft abgemeldet.'); }
+const odEnc = p => p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+async function odFetch(path, opt = {}) {
+  const tok = await odAccess(); if (!tok) { const e = new Error('Nicht angemeldet'); e.login = true; throw e; }
+  const r = await fetch(path.startsWith('http') ? path : GRAPH + path, { ...opt, headers: { authorization: 'Bearer ' + tok, ...(opt.headers || {}) } });
+  if (r.status === 401) { LS.set('od_tok', { ...LS.get('od_tok', {}), exp: 0 }); const e = new Error('Anmeldung abgelaufen'); e.login = true; throw e; }
+  return r;
+}
+async function odBase() {
+  // Ordner: Freigabe-Link (SharePoint/OneDrive) oder Pfad im eigenen OneDrive
+  const c = odCfg(); const f = (c.folder || '').trim();
+  const cache = LS.get('od_base', null); if (cache && cache.folder === f) return cache.base;
+  let base;
+  if (/^https?:\/\//i.test(f)) {
+    const id = 'u!' + btoa(unescape(encodeURIComponent(f))).replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
+    const r = await odFetch(`/shares/${id}/driveItem?$select=id,name,parentReference`); const j = await r.json();
+    if (!r.ok) throw new Error('Ordner-Link geht nicht: ' + (j.error?.message || r.status));
+    base = `/drives/${j.parentReference.driveId}/items/${j.id}`;
+  } else {
+    const p = odEnc(f); const r = await odFetch(p ? `/me/drive/root:/${p}?$select=id,parentReference` : '/me/drive/root?$select=id,parentReference'); const j = await r.json();
+    if (!r.ok) throw new Error(r.status === 404 ? `Ordner „${f}“ gibt es im OneDrive nicht.` : (j.error?.message || 'Fehler ' + r.status));
+    base = `/drives/${j.parentReference?.driveId || 'me'}/items/${j.id}`.replace('/drives/me/', '/me/drive/');
+  }
+  LS.set('od_base', { folder: f, base }); return base;
+}
+async function odList(base, rel) {
+  // Dateinamen in einem Unterordner (leer, wenn es ihn nicht gibt)
+  const names = new Set(); let url = rel ? `${base}:/${odEnc(rel)}:/children?$select=name&$top=999` : `${base}/children?$select=name&$top=999`;
+  while (url) { const r = await odFetch(url); if (r.status === 404) break; const j = await r.json(); if (!r.ok) throw new Error(j.error?.message || 'Fehler ' + r.status); (j.value || []).forEach(x => names.add(x.name)); url = j['@odata.nextLink'] || null; }
+  return names;
+}
+async function odPut(base, rel, blob, replace) {
+  if (blob.size > 200e6) throw new Error(rel + ' ist zu groß für den direkten Upload.');
+  const r = await odFetch(`${base}:/${odEnc(rel)}:/content?@microsoft.graph.conflictBehavior=${replace ? 'replace' : 'fail'}`, { method: 'PUT', headers: { 'content-type': blob.type || 'application/octet-stream' }, body: blob });
+  if (r.status === 409) return false;
+  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(rel + ': ' + (j.error?.message || r.status)); }
+  return true;
+}
+async function odSave() {
+  // Excel ersetzen, fehlende Fotos und Mail-Anhänge hochladen
+  if (!odReady()) { toast('OneDrive ist noch nicht eingerichtet (KI & Einstellungen → OneDrive).', 6000); return false; }
+  if (!(await odAccess())) { await odLogin('save'); return null; }
+  try {
+    const base = await odBase(); toast('Speichere ins OneDrive …', 4000);
+    await odPut(base, S.book.name, new Blob([await S.book.bytes()], { type: XLSX_MIME }), true);
+    const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
+    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: `${f.ordner}/${f.name}`, blob: f.blob }))];
+    const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
+    let n = 0, i = 0;
+    for (const [d, js] of Object.entries(dirs)) {
+      const have = await odList(base, d);
+      for (const j of js) { i++; if (have.has(j.rel.split('/').pop())) continue; if (await odPut(base, j.rel, j.blob, false)) n++; if (n && n % 10 === 0) toast(`OneDrive: ${n} Dateien hochgeladen …`, 3000); }
+    }
+    ps.mailFiles = mf; await markExported(ps);
+    const cp = (await IDB.photos()).filter(p => p.copy).length;
+    toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓${cp ? ` · ${cp} Fotos fehlen noch als Original` : ''}`, 7000);
+    return true;
+  } catch (e) { if (e.login) { await odLogin('save'); return null; } toast('OneDrive: ' + e.message, 9000); return false; }
+}
+async function odOpenLatest() {
+  // Neueste Excel aus dem OneDrive-Ordner öffnen
+  if (!odReady()) { toast('OneDrive ist noch nicht eingerichtet (KI & Einstellungen → OneDrive).', 6000); return; }
+  if (!(await odAccess())) { await odLogin('open'); return; }
+  try {
+    const base = await odBase(); toast('Hole die Excel aus dem OneDrive …', 5000);
+    const r = await odFetch(`${base}/children?$select=name,lastModifiedDateTime,file,@microsoft.graph.downloadUrl&$top=999`); const j = await r.json();
+    if (!r.ok) throw new Error(j.error?.message || r.status);
+    const xs = (j.value || []).filter(x => x.file && /\.xlsx$/i.test(x.name) && !/^~\$/.test(x.name));
+    if (!xs.length) { toast('Im OneDrive-Ordner liegt keine Excel.', 6000); return; }
+    const want = S.book && xs.find(x => x.name === S.book.name); const x = want || xs.sort((a, b) => b.lastModifiedDateTime.localeCompare(a.lastModifiedDateTime))[0];
+    const url = x['@microsoft.graph.downloadUrl']; const res = url ? await fetch(url) : await odFetch(`${base}:/${odEnc(x.name)}:/content`);
+    if (!res.ok) throw new Error('Download ' + res.status);
+    if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen auf diesem Gerät sind noch nicht gespeichert. Trotzdem die Excel aus dem OneDrive laden?`)) return;
+    await openBook(await res.arrayBuffer(), x.name);
+    toast(`Aus dem OneDrive geladen: ${x.name} (Stand ${new Date(x.lastModifiedDateTime).toLocaleString('de-DE')})`, 6000);
+  } catch (e) { if (e.login) { await odLogin('open'); return; } toast('OneDrive: ' + e.message, 9000); }
+}
+function odSettingsCard() {
+  const c = odCfg(); const t = LS.get('od_tok', null);
+  const f = { clientId: el('input', { type: 'text', value: c.clientId, placeholder: 'z. B. 1a2b3c4d-…', autocomplete: 'off' }), tenant: el('input', { type: 'text', value: c.tenant === 'organizations' ? '' : c.tenant, placeholder: 'Verzeichnis-ID (Tenant-ID)', autocomplete: 'off' }), folder: el('input', { type: 'text', value: c.folder, placeholder: 'z. B. 00_Bautagebuch oder Link zum Ordner', autocomplete: 'off' }) };
+  const st = el('p', { class: 'small muted' }, t?.refresh ? `Angemeldet${t.user ? ' als ' + t.user : ''}.` : 'Nicht angemeldet.');
+  const save = () => { LS.set('od', { clientId: f.clientId.value.trim(), tenant: f.tenant.value.trim() || 'organizations', folder: f.folder.value.trim() }); LS.set('od_base', null); };
+  return el('div', { class: 'card stack' }, el('b', {}, '☁️ OneDrive / SharePoint'),
+    el('p', { class: 'small muted', style: 'margin:0' }, 'Damit 💾 auch am Handy direkt in deinen OneDrive-Ordner speichert und die App beim Start die neueste Excel von dort holt. Einmal einrichten, die Werte kommen aus der App-Registrierung bei Microsoft (Anleitung in der App-Hilfe bzw. von der IT).'),
+    !/^https:/.test(location.href) ? el('div', { class: 'alert warn' }, 'Geht nur in der Web-App (https://naturbo-1.github.io/bautagebuch/), nicht in der Offline-Datei.') : null,
+    el('div', {}, el('label', { class: 'f' }, 'Ordner im OneDrive (Pfad oder Freigabe-Link)'), f.folder),
+    el('div', {}, el('label', { class: 'f' }, 'Anwendungs-ID (Client-ID)'), f.clientId),
+    el('div', {}, el('label', { class: 'f' }, 'Verzeichnis-ID (Tenant-ID), leer lassen geht meist auch'), f.tenant),
+    el('div', { class: 'row', style: 'flex-wrap:wrap' },
+      el('button', { class: 'btn primary', onclick: () => { save(); toast('Gespeichert'); go('ki'); } }, 'Speichern'),
+      el('button', { class: 'btn', onclick: async () => { save(); if (!(await odAccess())) { await odLogin('test'); return; } st.textContent = 'Teste …'; try { LS.set('od_base', null); const base = await odBase(); const n = await odList(base, ''); st.textContent = `✓ Verbunden. Im Ordner liegen ${n.size} Einträge${[...n].some(x => /\.xlsx$/i.test(x)) ? ', darunter eine Excel' : ''}.`; } catch (e) { st.textContent = '✕ ' + e.message; if (e.login) await odLogin('test'); } } }, 'Anmelden & testen'),
+      t ? el('button', { class: 'back', onclick: () => { odLogout(); go('ki'); } }, 'Abmelden') : null),
+    st,
+    el('details', {}, el('summary', {}, 'So bekommst du die Client-ID (ca. 5 Minuten, am PC)'), el('ol', { class: 'small' },
+      el('li', {}, 'entra.microsoft.com öffnen und mit deinem Firmenkonto anmelden.'),
+      el('li', {}, '„App-Registrierungen“ → „Neue Registrierung“. Name: naturbo Bautagebuch. Kontotyp: „Nur Konten in diesem Organisationsverzeichnis“.'),
+      el('li', {}, 'Umleitungs-URI: Plattform „Single-Page-Anwendung (SPA)“, Adresse: ' + odRedirect()),
+      el('li', {}, '„Registrieren“. Dann „Anwendungs-ID (Client-ID)“ und „Verzeichnis-ID (Mandanten-ID)“ kopieren und hier eintragen.'),
+      el('li', {}, '„Anmelden & testen“. Fragt Microsoft nach der Zustimmung: annehmen. Steht dort „Administratorgenehmigung erforderlich“ oder darfst du keine App registrieren, dann macht das die IT (Anleitung für die IT).'))));
 }
 </script>
 </body></html>

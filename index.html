@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.16 (07.12.2026)';
+const APP_VERSION = '1.17 (07.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -546,6 +546,7 @@ const Voice = {
 };
 
 /* ---------- KI (optional, je Person eigener Zugang) ---------- */
+const GEMINI_FALLBACK = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-flash-lite-latest'];
 const KI_DEFAULT_MODEL = { claude: 'claude-opus-5-5', gpt: 'gpt-5-mini', gemini: 'gemini-3.8-flash' };
 function kiCfg() {
   const all = LS.get('ki', {}); const me = S.me || '_';
@@ -585,10 +586,20 @@ async function aiText(prompt) {
     return j.choices?.[0]?.message?.content || '';
   }
   if (c.provider === 'gemini') {
-    const m = c.model || KI_DEFAULT_MODEL.gemini;
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m.replace(/^models\//, ''))}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
-    const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || ('Fehler ' + r.status));
-    return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    // Bei Überlastung (503/429) kurz warten, dann auf ein anderes Gemini-Modell ausweichen
+    const first = (c.model || KI_DEFAULT_MODEL.gemini).replace(/^models\//, '');
+    const chain = [...new Set([first, ...GEMINI_FALLBACK])]; let last = '';
+    for (const m of chain) for (let t = 0; t < 2; t++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) { if (m !== first) console.info('Gemini: ausgewichen auf ' + m); S.kiModelUsed = m; return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join(''); }
+      last = j?.error?.message || ('Fehler ' + r.status);
+      const busy = [429, 500, 503].includes(r.status) || /demand|overload|unavailable|exhausted/i.test(last);
+      if (r.status === 400 || r.status === 401 || r.status === 403) throw new Error(last);
+      if (busy && t === 0) { await new Promise(res => setTimeout(res, 1500)); continue; }
+      break; // nächstes Modell (auch bei 404 = Modell gibt es nicht)
+    }
+    throw new Error('Gemini ist gerade überlastet (alle Modelle). Bitte in ein paar Minuten noch einmal. Letzte Meldung: ' + last);
   }
   throw new Error('KI ist aus.');
 }
@@ -1689,7 +1700,7 @@ VIEWS.ki = () => {
       S.sample ? el('p', { class: 'small muted' }, 'Hier in claude.ai geht Claude auch ohne Schlüssel (über dein claude.ai-Konto).') : null,
       el('p', { class: 'small muted' }, 'Der Schlüssel bleibt nur auf diesem Gerät. Er kommt nicht in die Excel und wird nicht weitergegeben.'),
       el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: () => { all[S.me || '_'] = { provider: prov.value, key: key.value.trim(), model: model.value.trim() }; LS.set('ki', all); toast('Gespeichert: ' + kiLabel()); go('ki'); } }, 'Speichern'),
-        el('button', { class: 'btn', onclick: async () => { all[S.me || '_'] = { provider: prov.value, key: key.value.trim(), model: model.value.trim() }; LS.set('ki', all); st.textContent = 'Teste …'; try { const t = await aiText('Antworte nur mit: Bereit.'); st.textContent = '✓ KI antwortet: ' + t.trim().slice(0, 60); } catch (e) { st.textContent = '✕ ' + e.message; } } }, 'Testen')), st));
+        el('button', { class: 'btn', onclick: async () => { all[S.me || '_'] = { provider: prov.value, key: key.value.trim(), model: model.value.trim() }; LS.set('ki', all); st.textContent = 'Teste …'; try { const t = await aiText('Antworte nur mit: Bereit.'); st.textContent = '✓ KI antwortet: ' + t.trim().slice(0, 60) + (S.kiModelUsed && prov.value === 'gemini' ? ` (Modell ${S.kiModelUsed})` : ''); } catch (e) { st.textContent = '✕ ' + e.message; } } }, 'Testen')), st));
   const vl = el('input', { type: 'checkbox', checked: S.settings.vorlesen }); vl.onchange = () => { S.settings.vorlesen = vl.checked; LS.set('settings', S.settings); };
   box.append(el('div', { class: 'card' }, el('label', { class: 'row', style: 'cursor:pointer' }, vl, el('span', {}, 'Fragen vorlesen'))));
   const inp = el('input', { type: 'file', accept: '.xlsx', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (f) { if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen sind noch nicht als Datei gespeichert. Trotzdem andere Datei öffnen?`)) return; openBook(await f.arrayBuffer(), f.name); } } });

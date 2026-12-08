@@ -183,6 +183,8 @@ header.top .hbtn.dirty::after{content:"";position:absolute;top:2px;right:2px;wid
 header.top{gap:8px}
 header.top .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:480px){header.top img{height:22px}header.top .who{max-width:28%;padding:6px 8px}header.top .hbtn{width:34px;height:34px;font-size:.95rem}}
+
+.infotip{margin:2px 0;font-size:.9rem}.infotip>summary{cursor:pointer;color:var(--muted,#7a6a64);list-style:none;display:inline-block;padding:2px 0}.infotip>summary::-webkit-details-marker{display:none}.infotip[open]>summary{color:inherit}.infotip>div{margin-top:6px;padding:10px 12px;border-radius:10px;background:rgba(84,31,17,.06)}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -202,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.20 (08.12.2026)';
+const APP_VERSION = '1.21 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -778,7 +780,6 @@ async function quickShare(e) {
   try {
     const base = S.book.name.replace(/\.xlsx$/i, ''); const name = `${base}_Planstand_${isoDate(new Date())}.zip`;
     const cp = (await IDB.photos()).filter(p => p.copy).length;
-    if (cp) toast(`Achtung: ${cp} Fotos fehlen als Original (nur Vorschau in der Excel). Unter „Speichern & Teilen“ Originalfotos laden.`, 8000);
     const pack = async () => { toast('Planstand wird gepackt …', 8000); return (await buildPackage(true)).blob; };
     const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
     if (mobile && navigator.canShare) {
@@ -1711,6 +1712,10 @@ VIEWS.ki = () => {
   box.insertBefore(odSettingsCard(), box.querySelector('h2'));
   return box;
 };
+function infoTip(label, ...body) {
+  // Dezenter Hinweis: kleines ⓘ, erst beim Antippen steht da, worum es geht. Rot nur für Wichtiges.
+  return el('details', { class: 'infotip' }, el('summary', {}, 'ⓘ ' + label), el('div', { class: 'stack' }, ...body));
+}
 function browserName() { const u = navigator.userAgent; return /Firefox\//.test(u) ? 'Firefox' : /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Chrome\//.test(u) ? 'Chrome' : /Safari\//.test(u) ? 'Safari' : 'Dieser Browser'; }
 function noFolderText() {
   const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
@@ -1797,7 +1802,7 @@ async function saveToFolder(choose) {
   ps.mailFiles = mf; await markExported(ps);
   LS.set('saveDirName', dir.name);
   const cp = (await IDB.photos()).filter(p => p.copy).length;
-  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''} ✓${cp ? ` · ${cp} Fotos fehlen noch als Original (Paket laden)` : ''}`, 8000);
+  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''} ✓`, 6000);
   return true;
 }
 VIEWS.export = () => {
@@ -1806,7 +1811,7 @@ VIEWS.export = () => {
   const info = el('p', { class: 'muted' }, '…');
   const origHint = el('div');
   IDB.photos().then(ps => { const n = ps.filter(p => !p.exported && !p.copy).length; const cp = ps.filter(p => p.copy).length; info.textContent = `${S.unsaved || 0} Änderungen in der Excel, ${n} neue Fotos noch nicht gespeichert (${ps.length - cp} Originalfotos auf dem Gerät).`;
-    if (cp) origHint.append(el('div', { class: 'alert hi stack' }, el('div', {}, el('b', {}, `${cp} Fotos sind auf diesem Gerät nur als kleine Vorschau aus der Excel da.`), ' Die Originale werden nur gespeichert, wenn sie auf dem Gerät sind. Lade sie einmal aus dem Paket (ZIP). Deine Excel bleibt dabei, wie sie ist.'), origButton())); });
+    if (cp) origHint.append(infoTip(`${cp} Fotos nur als Vorschau`, el('div', {}, el('b', {}, `${cp} Fotos sind auf diesem Gerät nur als kleine Vorschau aus der Excel da.`), ' Die Originale werden nur gespeichert, wenn sie auf dem Gerät sind. Lade sie einmal aus dem Paket (ZIP). Deine Excel bleibt dabei, wie sie ist.'), origButton())); });
   const zipSave = async () => { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } };
   const dn = LS.get('saveDirName', '');
   box.append(backBtn(), el('h1', {}, 'Speichern & Teilen'), info, origHint,
@@ -2661,7 +2666,7 @@ async function odSave(retry = true) {
     }
     ps.mailFiles = mf; await markExported(ps);
     const cp = (await IDB.photos()).filter(p => p.copy).length;
-    toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓${cp ? ` · ${cp} Fotos fehlen noch als Original` : ''}`, 7000);
+    toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓`, 6000);
     return true;
   } catch (e) {
     if (e.login) { await odLogin('save'); return null; }

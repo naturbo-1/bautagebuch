@@ -227,7 +227,13 @@ button[disabled]{opacity:.55;cursor:not-allowed}
 #report .rstand{min-height:2.4em}
 #report .flag{display:inline-block;border-radius:10px;padding:1px 7px;margin:4px 4px 0 0;font-size:8pt;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #report .flag.ok{background:#efe6da;color:#541F11}#report .flag.p{background:#FFB0C0;color:#541F11}#report .flag.c{background:#541F11;color:#FFFBF9}
-#report .rsec{break-before:page}
+#report .rsec.pb{break-before:page}
+#report .rsec{margin-top:6px}
+#report .page.a3{max-width:400mm}
+#report .a3 .rgrid{grid-template-columns:repeat(4,1fr)}
+#report .a3 .fgrid{grid-template-columns:repeat(7,1fr)}
+#report .a3 .fgrid .ph img{height:44mm}
+#report .a3 .fbig .ph img{max-height:255mm}
 #report .rsec h2{display:flex;justify-content:space-between;align-items:baseline}
 #report .rsec h2 .up{font-size:9pt;font-weight:400}
 #report .rcols{display:grid;grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);gap:12px;align-items:start}
@@ -238,9 +244,9 @@ button[disabled]{opacity:.55;cursor:not-allowed}
 #report .probtxt{color:#8a1c1c}
 #report .fbig .ph{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:12px;align-items:start;break-before:page;break-inside:avoid;margin:0}
 #report .fbig .ph img{width:100%;max-height:178mm;object-fit:contain;display:block}
-#report .fgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+#report .fgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
 #report .fgrid .ph{margin:0;break-inside:avoid;border:1px solid #eadfd2;border-radius:6px;padding:4px}
-#report .fgrid .ph img{width:100%;height:58mm;object-fit:cover;display:block;border-radius:4px}
+#report .fgrid .ph img{width:100%;height:42mm;object-fit:cover;display:block;border-radius:4px}
 #report .ph.noted{border-color:#FFB0C0}
 #report .finfo{font-size:9pt;display:flex;flex-direction:column;gap:4px;padding-top:4px}
 #report .fbig .finfo{font-size:10.5pt;border-left:3px solid #C0A57F;padding-left:10px}
@@ -252,6 +258,12 @@ button[disabled]{opacity:.55;cursor:not-allowed}
 #report .chip{display:inline-block;border:1px solid #C0A57F;border-radius:10px;padding:0 6px;margin:1px;font-size:8pt;text-decoration:none}
 @media print{#report .up{display:none}}
 @media screen and (max-width:700px){#report .rgrid,#report .fgrid{grid-template-columns:1fr 1fr}#report .rcols,#report .fbig .ph{grid-template-columns:1fr}}
+/* Tabellenkopf nie allein am Seitenende: Raumkopf + Tabelle zusammenhalten */
+#report .rsec{break-inside:avoid}
+#report .rsec h2{break-after:avoid}
+#report thead{display:table-header-group}
+#report tr{break-inside:avoid}
+#report .fgrid,#report .fbig{break-before:avoid}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -2136,34 +2148,71 @@ VIEWS.bericht = ({ profil, sheet }) => {
   const boss = isBoss();
   const myProts = boss ? m.protokolle : m.protokolle.filter(p => { const P = readProtocol(p.sheet); return P.teil.some(t => t.name === me) || P.punkte.some(x => x.zust === me) || (P.verteiler || '').includes(me); });
   if (!boss) profil = profil === 'protokoll' ? 'protokoll' : 'Eigenes';
-  const prof = chipSelect([...(boss ? ['Komplett (Chef)', 'Gewerk', 'Kollege'] : []), 'Eigenes', ...(myProts.length ? ['Ein Protokoll'] : [])], [profil === 'protokoll' ? 'Ein Protokoll' : profil], { multi: false, onChange: () => upd() });
+  const prof = chipSelect([...(boss ? [{ value: 'Komplett (Chef)', label: 'Alle Einträge (Chef)' }, 'Gewerk', 'Kollege'] : []), 'Eigenes', ...(myProts.length ? ['Ein Protokoll'] : [])], [profil === 'protokoll' ? 'Ein Protokoll' : profil], { multi: false, onChange: () => upd() });
   const pers = el('select', {}, m.personen.map(p => el('option', { value: p.name }, p.name))); pers.value = me || '';
   if (!boss) pers.disabled = true;
   const gew = el('select', {}, m.lists.Gewerk.map(g => el('option', { value: g }, g)));
   const prot = el('select', {}, myProts.map(p => el('option', { value: p.sheet }, `Protokoll ${p.nr} · ${p.art} · ${serialToDateStr(p.datum)}`))); if (sheet) prot.value = sheet;
-  const zeit = chipSelect(['Heute', 'Diese Woche', 'Dieser Monat', 'Alles'], ['Alles'], { multi: false });
-  const secs = ['Bautagebuch', 'Fotos', 'Protokolle', 'Bauzeitenplan', 'Anwesenheit'].filter((x, i) => boss || canSee([0, 2, 1, 3, 4][i]));
-  if (boss && S.book.has('Mails')) secs.push('Mails');
-  const art = chipSelect(['Komplett (für uns)', 'Kompakt (zum Verschicken)'], [boss ? 'Komplett (für uns)' : 'Kompakt (zum Verschicken)'], { multi: false });
-  const artW = el('div', {}, el('label', { class: 'f' }, 'Ausgabe'), art, el('div', { class: 'small muted' }, 'Komplett: Fotos in Originalgröße mit Notizen, Mails mit vollem Text und allen Anhängen. Kompakt: kleine Datei, Fotos verkleinert, Mails nur mit Eingang, Zusammenfassung und Links.'));
-  const sec = chipSelect(secs, secs, {});
-  const persW = el('div', {}, el('label', { class: 'f' }, 'Für wen'), pers), gewW = el('div', {}, el('label', { class: 'f' }, 'Gewerk'), gew), protW = el('div', {}, el('label', { class: 'f' }, 'Protokoll'), prot), zeitW = el('div', {}, el('label', { class: 'f' }, 'Zeitraum'), zeit), secW = el('div', {}, el('label', { class: 'f' }, 'Inhalt'), sec);
+  const RP = LS.get('reportPrefs', {});
+  const zeit = chipSelect(['Heute', 'Diese Woche', 'Dieser Monat', 'Alles'], [RP.zeit || 'Alles'], { multi: false, onChange: () => est() });
+  // Was darf diese Person sehen? (Bautagebuch, Protokolle, Fotos, Bauzeitenplan, Anwesenheit)
+  const may = k => boss || canSee({ Bautagebuch: 0, Protokolle: 1, Fotos: 2, Bauzeitenplan: 3, Anwesenheit: 4 }[k]);
+  const PARTS = ['Übersicht', 'Details', 'Protokolle', 'Bauzeitenplan', 'Anwesenheit'].filter(x => may(/Übersicht|Details/.test(x) ? 'Bautagebuch' : x));
+  const hasMails = boss && S.book.has('Mails');
+  const PRESET = { Kompakt: { format: 'A3', parts: ['Übersicht', 'Details'], fotos: 'Raster', mails: 'Zusammenfassung' }, Komplett: { format: 'A3', parts: PARTS, fotos: 'Groß', mails: 'Voll + Anhänge' } };
+  const start = Object.assign({}, PRESET.Kompakt, RP);
+  const fmt = chipSelect(['A3', 'A4'], [start.format], { multi: false, onChange: () => est() });
+  const parts = chipSelect(PARTS, (start.parts || []).filter(x => PARTS.includes(x)), { onChange: () => est() });
+  const fotos = chipSelect(may('Fotos') ? ['Keine', 'Raster', 'Groß'] : ['Keine'], [may('Fotos') ? start.fotos : 'Keine'], { multi: false, onChange: () => est() });
+  const mails = chipSelect(['Keine', 'Zusammenfassung', 'Voll + Anhänge'], [start.mails || 'Zusammenfassung'], { multi: false, onChange: () => est() });
+  const roomNrs = [...new Set([...m.raeume.map(r => r.nr), ...roomsWithEntries()])];
+  const rooms = chipSelect(roomNrs, RP.rooms ? RP.rooms.filter(r => roomNrs.includes(r)).concat(roomNrs.filter(r => !(RP.allRooms || []).includes(r))) : roomNrs, { onChange: () => est() });
+  const preset = n => { const P = PRESET[n]; fmt.set([P.format]); parts.set(P.parts.filter(x => PARTS.includes(x))); fotos.set([may('Fotos') ? P.fotos : 'Keine']); mails.set([P.mails]); est(); };
+  const estP = el('div', { class: 'card small', style: 'font-weight:700' });
+  const opts = () => ({ format: fmt.get()[0] || 'A3', parts: parts.get(), fotos: fotos.get()[0] || 'Keine', mails: hasMails ? (mails.get()[0] || 'Keine') : 'Keine', rooms: rooms.get(), zeit: zeit.get()[0] || 'Alles' });
+  const est = () => { const o = opts(); if (prof.get()[0] === 'Ein Protokoll') { estP.textContent = ''; return; } estP.textContent = `Geschätzt: ca. ${estimatePages(o, prof.get()[0], prof.get()[0] === 'Eigenes' ? me : pers.value)} Seiten ${o.format} quer`; };
+  const lab = t => el('label', { class: 'f' }, t);
+  const selW = el('div', { class: 'stack' },
+    lab('Vorlage'), el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, el('button', { class: 'btn', onclick: () => preset('Kompakt') }, 'Kompakt (kurz, zum Verschicken)'), boss ? el('button', { class: 'btn', onclick: () => preset('Komplett') }, 'Komplett (für uns)') : null),
+    lab('Papier'), fmt, lab('Inhalt'), parts,
+    lab('Fotos'), fotos, el('div', { class: 'small muted' }, 'Raster: viele Fotos pro Seite, verkleinert. Groß: jedes Foto eine Seite, in Originalgröße, mit Notiz und Problemen.'),
+    hasMails ? lab('Mails') : null, hasMails ? mails : null,
+    el('details', {}, el('summary', {}, 'Räume auswählen'), el('div', { class: 'row', style: 'gap:8px;margin:6px 0' }, el('button', { class: 'back', onclick: () => { rooms.set(roomNrs); est(); } }, 'Alle'), el('button', { class: 'back', onclick: () => { rooms.set([]); est(); } }, 'Keine')), rooms),
+    estP);
+  const persW = el('div', {}, lab('Für wen'), pers), gewW = el('div', {}, lab('Gewerk'), gew), protW = el('div', {}, lab('Protokoll'), prot), zeitW = el('div', {}, lab('Zeitraum'), zeit);
   const upd = () => {
     const p = prof.get()[0];
     persW.classList.toggle('hidden', !['Gewerk', 'Kollege'].includes(p)); gewW.classList.toggle('hidden', p !== 'Gewerk'); protW.classList.toggle('hidden', p !== 'Ein Protokoll');
-    zeitW.classList.toggle('hidden', p === 'Ein Protokoll'); secW.classList.toggle('hidden', p === 'Ein Protokoll'); artW.classList.toggle('hidden', p === 'Ein Protokoll');
-    const who = p === 'Eigenes' ? me : pers.value; const zz = m.zug.find(x => x.name === who);
-    if (zz && (p === 'Kollege' || p === 'Eigenes')) { const f = zz.flags.map(x => /^ja$/i.test(x)); sec.set(secs.filter((s, i) => [f[0], f[2], f[1], f[3], f[4]][i])); } else if (p === 'Komplett (Chef)') sec.set(secs);
+    zeitW.classList.toggle('hidden', p === 'Ein Protokoll'); selW.classList.toggle('hidden', p === 'Ein Protokoll');
+    est();
   };
   pers.onchange = upd; upd();
-  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), el('label', { class: 'f' }, 'Profil'), prof, artW, persW, gewW, protW, zeitW, secW,
+  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), lab('Für wen ist der Bericht?'), prof, persW, gewW, protW, zeitW, selW,
     el('button', { class: 'btn primary big block', onclick: async () => {
-      const p = prof.get()[0];
-      await showReport({ profil: p, person: p === 'Eigenes' ? me : pers.value, gewerk: gew.value, sheet: prot.value, zeit: zeit.get()[0], secs: sec.get(), kompakt: /Kompakt/.test(art.get()[0]) });
+      const p = prof.get()[0]; const o = opts();
+      if (p !== 'Ein Protokoll') LS.set('reportPrefs', { ...o, allRooms: roomNrs });
+      const secs = [...o.parts.filter(x => !/Übersicht|Details/.test(x)), ...(o.parts.some(x => /Übersicht|Details/.test(x)) || o.fotos !== 'Keine' ? ['Bautagebuch'] : []), ...(o.fotos !== 'Keine' ? ['Fotos'] : []), ...(o.mails !== 'Keine' ? ['Mails'] : [])];
+      await showReport({ profil: p, person: p === 'Eigenes' ? me : pers.value, gewerk: gew.value, sheet: prot.value, zeit: o.zeit, secs, kompakt: o.fotos === 'Raster', ...o });
     } }, '🖨 Bericht erstellen'),
-    el('p', { class: 'small muted' }, 'Im Bericht: „Drucken / als PDF“ wählen. Auf dem Handy im Druckmenü „Als PDF speichern“.'));
+    el('p', { class: 'small muted' }, 'Im Bericht: „Drucken / als PDF“ wählen. Im Druckmenü als Papier dasselbe Format (A3 oder A4) und „Querformat“ einstellen.'));
   return box;
 };
+function roomsWithEntries() { const out = []; for (let r = 5; r <= 504; r++) { const v = S.book.str('Bautagebuch', 'D' + r); if (v && !out.includes(v)) out.push(v); } return out; }
+/* Grobe Seitenschätzung vor dem Drucken */
+function estimatePages(o, profil, person) {
+  const B = S.book; const filt = ['Gewerk', 'Kollege', 'Eigenes'].includes(profil) ? person : null; const rs = new Set(o.rooms);
+  let n = 0, f = 0; const rooms = new Set();
+  for (let r = 5; r <= 504; r++) { const raum = B.str('Bautagebuch', 'D' + r); if (!raum || !rs.has(raum)) continue; if (!inRange(B.get('Bautagebuch', 'A' + r), o.zeit)) continue; if (filt && !(B.str('Bautagebuch', 'E' + r) === filt || B.str('Bautagebuch', 'H' + r).includes(filt))) continue; n++; rooms.add(raum); f += B.str('Bautagebuch', 'N' + r).split(/\n+/).filter(Boolean).length; }
+  const a3 = o.format === 'A3'; let p = 1;
+  if (o.parts.includes('Übersicht')) p += rooms.size / (a3 ? 16 : 9);
+  if (o.parts.includes('Details')) p += n / (a3 ? 9 : 5) + rooms.size * 0.15;
+  if (o.fotos === 'Raster') p += f / (a3 ? 18 : 8); else if (o.fotos === 'Groß') p += f;
+  if (o.parts.includes('Protokolle')) p += S.model.protokolle.length * (a3 ? 1 : 1.6);
+  if (o.parts.includes('Bauzeitenplan')) p += a3 ? 1 : 2;
+  if (o.parts.includes('Anwesenheit')) p += 0.5;
+  if (o.mails !== 'Keine') { const ms = readMails(B).length; p += o.mails === 'Zusammenfassung' ? ms / (a3 ? 22 : 12) : ms * 1.2; }
+  return Math.max(1, Math.round(p));
+}
 function inRange(serial, zeit) {
   if (zeit === 'Alles' || serial == null) return zeit === 'Alles';
   const d = serialDate(serial); const t = S.date;
@@ -2197,9 +2246,9 @@ async function showReport(o) {
   const B = S.book, m = S.model; const r = $('#report'); r.textContent = '';
   const page = el('div', { class: 'page', id: 'top' });
   const who = o.profil === 'Komplett (Chef)' ? 'Alle Einträge' : o.profil === 'Ein Protokoll' ? 'Protokoll' : `${o.profil}: ${o.profil === 'Gewerk' ? o.gewerk + ' / ' : ''}${o.person}`;
-  const quer = o.profil !== 'Ein Protokoll'; page.classList.toggle('quer', quer);
-  page.append(el('style', {}, `@page{size:A4 ${quer ? 'landscape' : 'portrait'};margin:10mm}`));
-  page.append(el('div', { class: 'rhead' }, el('div', {}, el('img', { src: LOGO, alt: 'naturbo' })), el('div', { style: 'text-align:right;font-size:9pt' }, `${who}${o.profil !== 'Ein Protokoll' ? ' · ' + (o.kompakt ? 'Kompakt' : 'Komplett') : ''}`, el('br'), `erstellt ${fmtDate(new Date())} ${fmtTime(new Date())} von ${S.me || ''}`)),
+  const quer = o.profil !== 'Ein Protokoll'; const a3 = quer && o.format === 'A3'; page.classList.toggle('quer', quer); page.classList.toggle('a3', a3);
+  page.append(el('style', {}, `@page{size:${a3 ? 'A3' : 'A4'} ${quer ? 'landscape' : 'portrait'};margin:10mm}`));
+  page.append(el('div', { class: 'rhead' }, el('div', {}, el('img', { src: LOGO, alt: 'naturbo' })), el('div', { style: 'text-align:right;font-size:9pt' }, `${who}${o.profil !== 'Ein Protokoll' ? ' · ' + (o.format || 'A4') + ' quer' : ''}`, el('br'), `erstellt ${fmtDate(new Date())} ${fmtTime(new Date())} von ${S.me || ''}`)),
     el('h1', {}, o.profil === 'Ein Protokoll' ? 'Besprechungsprotokoll' : 'Bautagebuch – Bericht'),
     el('div', { class: 'kv' }, el('b', {}, 'Projekt'), el('span', { text: [m.projekt.name, m.projekt.nr].filter(Boolean).join(' · ') }), el('b', {}, 'Baustelle'), el('span', { text: m.projekt.adresse || '' }), el('b', {}, 'Bauherr'), el('span', { text: m.projekt.bauherr || '' }), o.profil !== 'Ein Protokoll' ? [el('b', {}, 'Zeitraum'), el('span', { text: o.zeit })] : null));
   const urls = [];
@@ -2236,7 +2285,7 @@ async function showReport(o) {
   if (o.profil !== 'Ein Protokoll' && o.secs.includes('Mails')) await reportMails(page, o, urls);
   page.append(el('div', { class: 'foot' }, 'naturbo Lehm GmbH | Anger 1b | 87657 Görisried | 08302 764400-0 | info@naturbo.de'));
   const close = () => { document.body.classList.remove('printing'); r.textContent = ''; urls.forEach(u => URL.revokeObjectURL(u)); };
-  const fname = `${safeName(m.projekt.name || 'Bautagebuch')}_${o.profil === 'Ein Protokoll' ? safeName(o.sheet) : (o.kompakt ? 'Bericht_kompakt' : 'Bericht_komplett')}_${isoDate(new Date())}`;
+  const fname = `${safeName(m.projekt.name || 'Bautagebuch')}_${o.profil === 'Ein Protokoll' ? safeName(o.sheet) : 'Bericht'}_${isoDate(new Date())}`;
   r.append(el('div', { class: 'rbar' }, el('button', { class: 'btn', onclick: close }, '← Zurück'), el('button', { class: 'btn primary', onclick: () => { try { window.print(); } catch (e) { toast('Drucken geht hier nicht. Nimm „Als Datei“.'); } } }, '🖨 Drucken / als PDF'), el('button', { class: 'btn', onclick: async () => { saveFile(fname + '.html', async () => new Blob([await reportHtml(page)], { type: 'text/html' })); } }, '💾 Als Datei'), o.attFiles && o.attFiles.length ? el('button', { class: 'btn', onclick: () => saveFile(fname + '_Anhaenge.zip', async () => { const z = new JSZip(); for (const f of o.attFiles) z.file('Mails/' + f.ordner + '/' + f.name, f.blob); return z.generateAsync({ type: 'blob' }); }) }, `📎 Anhänge (${o.attFiles.length}) als ZIP`) : null), page);
   document.body.classList.add('printing'); window.scrollTo(0, 0);
 }
@@ -2256,16 +2305,18 @@ async function reportRooms(page, o, filt, secs, urls) {
     const e = { d, raum: g('D'), von: g('E'), stand: g('F'), gemacht: g('G'), bet: g('H'), beg: B.get('Bautagebuch', 'I' + rr), end: B.get('Bautagebuch', 'J' + rr), pause: B.get('Bautagebuch', 'K' + rr), prob: g('M'), fotos: g('N').split(/\n+/).filter(Boolean), sum: g('O'),
       notes: Object.fromEntries(g('Q').split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.*)$/.exec(l)).filter(Boolean).map(x => [x[1], x[2]])) };
     if (filt && !(e.von === filt || e.bet.includes(filt))) continue;
+    if (o.rooms && !o.rooms.includes(e.raum)) continue;
     rows.push(e);
   }
   const order = m.raeume.map(r => r.nr); const rooms = [...new Set(rows.map(e => e.raum))].sort((a, b) => ((order.indexOf(a) + 1) || 999) - ((order.indexOf(b) + 1) || 999));
   const mails = o.secs.includes('Mails') ? readMails(B) : [];
   const zeitStr = e => typeof e.beg === 'number' && typeof e.end === 'number' ? `${serialToTimeStr(e.beg)}–${serialToTimeStr(e.end)} (${String(hours(e.beg, e.end, e.pause)).replace('.', ',')} h)` : '';
   const isProb = t => t && !/^(keine?|–|-|nein)\b/i.test(t.trim());
+  const P = new Set(o.parts || ['Übersicht', 'Details']); const big = o.fotos ? o.fotos === 'Groß' : !o.kompakt;
   // 1) Übersicht: je Raum eine Kachel, anklickbar
-  page.append(el('h2', {}, `Räume auf einen Blick (${rooms.length} Räume, ${rows.length} Einträge)`));
+  if (P.has('Übersicht')) page.append(el('h2', {}, `Räume auf einen Blick (${rooms.length} Räume, ${rows.length} Einträge)`));
   if (!rows.length) page.append(el('p', {}, 'Keine Einträge im Zeitraum.'));
-  const grid = el('div', { class: 'rgrid' });
+  const grid = el('div', { class: 'rgrid' + (P.has('Übersicht') ? '' : ' hidden') });
   for (const nr of rooms) {
     const es = rows.filter(e => e.raum === nr).sort((a, b) => b.d - a.d); const last = es[0]; const r = m.raeume.find(x => x.nr === nr) || {};
     const nf = es.reduce((n, e) => n + e.fotos.length, 0); const np = es.filter(e => isProb(e.prob)).length;
@@ -2281,18 +2332,18 @@ async function reportRooms(page, o, filt, secs, urls) {
   const emb = secs.has('Fotos') ? await B.embeddedPhotos() : new Map(); const missing = [];
   for (const nr of rooms) {
     const es = rows.filter(e => e.raum === nr).sort((a, b) => a.d - b.d); const r = m.raeume.find(x => x.nr === nr) || {};
-    const sec = el('section', { class: 'rsec', id: 'raum-' + safeName(nr) });
+    const sec = el('section', { class: 'rsec' + (big ? ' pb' : ''), id: 'raum-' + safeName(nr) });
     sec.append(el('h2', {}, `Raum ${nr}`, r.name ? ' · ' + r.name : '', el('a', { class: 'up noprint-link', href: '#top' }, '↑ Übersicht')));
     const rm = mails.filter(x => x.raeume.includes(nr));
-    const left = el('div', {}, secs.has('Bautagebuch') ? tbl(['Datum', 'Wer', 'Stand / heute gemacht', 'Probleme', 'Zeit', 'Fotos'], es.map(e => [
+    const left = el('div', {}, P.has('Details') ? tbl(['Datum', 'Wer', 'Stand / heute gemacht', 'Probleme', 'Zeit', 'Fotos'], es.map(e => [
       `${serialToDateStr(e.d)}\nKW ${typeof e.d === 'number' ? isoWeek(serialDate(e.d)) : ''}`, e.von + (e.bet && e.bet !== e.von ? `\n(${e.bet})` : ''),
       el('div', {}, e.stand ? el('div', {}, el('b', {}, 'Stand: '), e.stand) : null, e.gemacht ? el('div', {}, el('b', {}, 'Gemacht: '), e.gemacht) : null),
       isProb(e.prob) ? el('span', { class: 'probtxt', text: e.prob }) : '–', zeitStr(e), String(e.fotos.length || '–')])) : null);
-    const right = rm.length ? el('div', { class: 'rchg' }, el('b', {}, `Änderungen / Mails (${rm.length})`), ...rm.map(x => el('a', { href: '#mail-' + x.row, class: 'rchgi' + (x.aenderung ? ' c' : '') }, el('b', {}, `${x.datum ? fmtDate(x.datum) : ''} · ${x.firma || x.von}`), el('br'), x.betreff))) : null;
+    const right = rm.length && P.has('Details') ? el('div', { class: 'rchg' }, el('b', {}, `Änderungen / Mails (${rm.length})`), ...rm.map(x => el('a', { href: '#mail-' + x.row, class: 'rchgi' + (x.aenderung ? ' c' : '') }, el('b', {}, `${x.datum ? fmtDate(x.datum) : ''} · ${x.firma || x.von}`), el('br'), x.betreff))) : null;
     sec.append(el('div', { class: right ? 'rcols' : '' }, left, right));
     page.append(sec);
     if (!secs.has('Fotos')) continue;
-    const figs = el('div', { class: o.kompakt ? 'fgrid' : 'fbig' });
+    const figs = el('div', { class: big ? 'fbig' : 'fgrid' });
     for (const e of es) for (const fn of e.fotos) {
       const p = await IDB.photo(fn); let blob = p && p.blob, copy = false;
       if (!blob && emb.has(fn)) { blob = new Blob([await emb.get(fn).async('uint8array')], { type: 'image/jpeg' }); copy = true; }
@@ -2302,7 +2353,7 @@ async function reportRooms(page, o, filt, secs, urls) {
       const note = e.notes[fn];
       const info = el('div', { class: 'finfo' }, el('b', {}, `Raum ${nr}`), el('div', {}, fotoZeit(fn) || serialToDateStr(e.d), ' · ', e.von),
         note ? el('div', { class: 'fnote' }, '📝 ', note) : null,
-        !o.kompakt && isProb(e.prob) ? el('div', { class: 'probtxt small' }, el('b', {}, 'Probleme im Eintrag: '), e.prob) : null,
+        big && isProb(e.prob) ? el('div', { class: 'probtxt small' }, el('b', {}, 'Probleme im Eintrag: '), e.prob) : null,
         el('div', { class: 'fname' }, fn + (copy ? ' · Kopie aus der Excel' : '')));
       figs.append(el('figure', { class: 'ph' + (note ? ' noted' : '') }, el('img', { src: u, alt: fn }), info));
     }
@@ -2312,16 +2363,17 @@ async function reportRooms(page, o, filt, secs, urls) {
 }
 /* ---------- Bericht: Mails am Ende ---------- */
 async function reportMails(page, o, urls) {
+  const kurz = o.mails ? o.mails !== 'Voll + Anhänge' : o.kompakt;
   let ms = readMails(S.book).filter(x => o.zeit === 'Alles' || (x.datum && inRange(dateSerial(x.datum), o.zeit))).sort((a, b) => (a.datum || 0) - (b.datum || 0));
-  page.append(el('h2', { class: 'brk' }, `Mails und Änderungen (${ms.length})`));
+  page.append(el('h2', { class: kurz ? '' : 'brk' }, `Mails und Änderungen (${ms.length})`));
   if (!ms.length) { page.append(el('p', {}, 'Keine Mails im Zeitraum.')); return; }
   const roomLinks = x => el('span', {}, x.raeume.map(r => el('a', { href: '#raum-' + safeName(r), class: 'chip' }, r)));
   const links = x => x.links.length ? el('div', { class: 'small' }, x.links.map(l => el('div', {}, '🔗 ', el('a', { href: l.url, target: '_blank' }, l.name || l.label)))) : null;
   page.append(tbl(['Eingang', 'Von', 'Betreff / Kurz', 'Räume', 'Anhänge'], ms.map(x => [
     x.datum ? `${fmtDate(x.datum)}\n${fmtTime(x.datum)}` : '', [x.von, x.firma].filter(Boolean).join('\n'),
-    el('div', {}, el('a', { href: o.kompakt ? (x.mail ? 'mailto:' + x.mail + '?subject=' + encodeURIComponent('AW: ' + x.betreff) : '#') : '#mail-' + x.row, id: o.kompakt ? 'mail-' + x.row : null }, el('b', {}, (x.aenderung ? '! ÄNDERUNG · ' : '') + x.betreff)), x.kurz ? el('div', {}, x.kurz) : null, o.kompakt ? links(x) : null),
+    el('div', {}, el('a', { href: kurz ? (x.mail ? 'mailto:' + x.mail + '?subject=' + encodeURIComponent('AW: ' + x.betreff) : '#') : '#mail-' + x.row, id: kurz ? 'mail-' + x.row : null }, el('b', {}, (x.aenderung ? '! ÄNDERUNG · ' : '') + x.betreff)), x.kurz ? el('div', {}, x.kurz) : null, kurz ? links(x) : null),
     roomLinks(x), String(x.anh.length || '–')])));
-  if (o.kompakt) return;
+  if (kurz) return;
   o.attFiles = [];
   for (const x of ms) {
     const blk = el('div', { class: 'mailfull', id: 'mail-' + x.row },

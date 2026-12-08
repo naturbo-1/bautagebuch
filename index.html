@@ -1813,6 +1813,12 @@ VIEWS.setup = () => {
     const roleSel = z => { const x = el('select', { style: 'max-width:200px;margin-top:4px', title: 'Rolle', onchange: async () => { B.set('Zugänge', 'C' + z.row, x.value); if (PW_ROLE.test(x.value)) ['I', 'J', 'K', 'L', 'M', 'N'].forEach((c, i) => B.set('Zugänge', c + z.row, 'JJJJJN'[i] === 'J' ? 'Ja' : 'Nein')); await commit(`${z.name}: ${x.value}`); go('setup'); } }, m.lists.Rolle.map(r => el('option', { value: r }, r))); x.value = z.rolle; return x; };
     for (const z of m.zug) zl.append(el('div', {}, el('b', {}, z.name, PW_ROLE.test(z.rolle) ? (z.pw ? ' 🔒' : ' 🔓 (Passwort beim ersten Start)') : ''), el('div', { class: 'small muted' }, [z.rolle, z.ki || 'Standard-KI', z.profil].filter(Boolean).join(' · ')),
       isBoss() ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, roleSel(z), erfSel(z)) : null,
+      isBoss() && z.name !== S.me ? el('button', { class: 'back', style: 'color:#a33', onclick: async () => {
+        if (PW_ROLE.test(z.rolle) && m.zug.filter(y => PW_ROLE.test(y.rolle) && y.name !== z.name).length === 0) { toast('Mindestens ein Zugang mit Passwort muss bleiben.', 5000); return; }
+        if (!confirmBox(`Freigabe von ${z.name} entziehen?\nDie Person und ihre Einträge bleiben erhalten. Sie sieht danach nur noch ihre eigenen Einträge, ohne Sonderrechte.`)) return;
+        ['A', 'C', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q'].forEach(c => B.set('Zugänge', c + z.row, null));
+        await commit('Freigabe entzogen: ' + z.name); go('setup');
+      } }, 'Freigabe entziehen') : null,
       z.pw ? el('button', { class: 'back', onclick: async () => { if (!confirmBox(`Passwort von ${z.name} zurücksetzen?`)) return; B.set('Zugänge', 'P' + z.row, null); await commit('Zurückgesetzt. Beim nächsten Start neues Passwort.'); go('setup'); } }, 'Passwort zurücksetzen') : null));
     zl.append(el('div', { class: 'small muted' }, 'Rollen „Admin (Büro)“, „Chef“ und „Bauleitung“ brauchen ein Passwort und sehen alles. Alle anderen tippen nur ihren Namen und sehen nur ihre eigenen Einträge.'));
     const pn = el('select', {}, m.personen.filter(p => !m.zug.some(z => z.name === p.name)).map(p => el('option', { value: p.name }, p.name)));

@@ -185,6 +185,35 @@ header.top .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:480px){header.top img{height:22px}header.top .who{max-width:28%;padding:6px 8px}header.top .hbtn{width:34px;height:34px;font-size:.95rem}}
 
 .infotip{margin:2px 0;font-size:.9rem}.infotip>summary{cursor:pointer;color:var(--muted,#7a6a64);list-style:none;display:inline-block;padding:2px 0}.infotip>summary::-webkit-details-marker{display:none}.infotip[open]>summary{color:inherit}.infotip>div{margin-top:6px;padding:10px 12px;border-radius:10px;background:rgba(84,31,17,.06)}
+/* Raum: Erfassen. Am PC Goldener Schnitt: links 1,618 (Fotos + Erfassen), rechts 1 (Änderungen, Bisher) */
+.roomgrid{display:flex;flex-direction:column;gap:14px}
+.roomgrid .rg-chg{order:0}.roomgrid .rg-main{order:1}.roomgrid .rg-hist{order:2}
+@media (min-width:1000px){
+  .roomgrid{display:grid;grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:18px;align-items:start}
+  .roomgrid .rg-main{grid-column:1;grid-row:1 / span 2}
+  .roomgrid .rg-chg{grid-column:2;grid-row:1}
+  .roomgrid .rg-hist{grid-column:2;grid-row:2}
+  .roomgrid .rg-chg,.roomgrid .rg-hist{position:sticky;top:76px}
+  .roomgrid .rg-hist{max-height:calc(100vh - 100px);overflow:auto}
+}
+.thumbs.big{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
+.thumbs figure.noted img{outline:3px solid var(--hi);outline-offset:-3px}
+.thumbs.big figcaption{font-size:.72rem;word-break:normal;line-height:1.25;margin-top:3px}
+.tabs{display:flex;gap:6px;background:var(--sandhell);padding:4px;border-radius:14px}
+.tab{flex:1;min-height:46px;border:0;border-radius:10px;background:transparent;color:var(--fg);font-weight:700;font-size:.95rem;cursor:pointer}
+.tab.on{background:var(--card);box-shadow:0 1px 4px rgba(84,31,17,.18)}
+.fieldcard{padding:0;overflow:hidden}
+.fieldcard.open{padding-bottom:12px}
+.fieldbody{padding:0 14px}
+.fieldrow{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;border:0;background:transparent;color:var(--fg);padding:12px 14px;cursor:pointer;min-height:56px}
+.fieldrow.miss b{color:var(--muted)}
+.fieldrow.ok span{color:var(--fg)}
+.fieldrow span{color:var(--muted);white-space:pre-line;overflow-wrap:anywhere}
+.lightbox.notebox{overflow:auto;justify-content:flex-start;padding-top:24px}
+.lightbox.notebox .card{color:var(--fg)}
+button[disabled]{opacity:.55;cursor:not-allowed}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tabs{background:rgba(255,255,255,.08)}}
+:root[data-theme="dark"] .tabs{background:rgba(255,255,255,.08)}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -204,7 +233,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.29 (08.12.2026)';
+const APP_VERSION = '2.0 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -646,7 +675,7 @@ function readModel(B) {
     m.standardKI = B.str('Zugänge', 'D4');
     for (let r = 7; r <= 66; r++) {
       const n = B.str('Zugänge', 'A' + r); if (!n) continue;
-      m.zug.push({ row: r, name: n, rolle: B.str('Zugänge', 'C' + r), ki: B.str('Zugänge', 'E' + r), profil: B.str('Zugänge', 'H' + r), flags: ['I', 'J', 'K', 'L', 'M', 'N'].map(c => B.str('Zugänge', c + r)), pw: B.str('Zugänge', 'P' + r) });
+      m.zug.push({ row: r, name: n, rolle: B.str('Zugänge', 'C' + r), ki: B.str('Zugänge', 'E' + r), profil: B.str('Zugänge', 'H' + r), erfassung: B.str('Zugänge', 'Q' + r), flags: ['I', 'J', 'K', 'L', 'M', 'N'].map(c => B.str('Zugänge', c + r)), pw: B.str('Zugänge', 'P' + r) });
     }
   }
   if (B.has('Listen')) {
@@ -777,7 +806,7 @@ async function quickSave(e) {
     else if (odReady()) { r = await odSave(); if (r === null) return; }
     if (r === false && window.showDirectoryPicker && !hasDir) { r = await saveToFolder(false); if (r === null) return; }
     if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
-    if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } }
+    if (r === false) await savePackageZip();
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
   finally { render(); }
 }
@@ -862,47 +891,52 @@ function chipSelect(options, selected, { multi = true, onChange } = {}) {
   draw(); box.get = () => [...sel]; box.set = v => { sel.clear(); for (const x of v) sel.add(x); draw(); }; return box;
 }
 
+/* ---------- Eingabe für eine Angabe (gilt für „Geführt“ und „Einzeln“) ---------- */
+function stepInput(st, data, cmd) {
+  const box = el('div', { class: 'stack' });
+  if (st.type === 'persons') {
+    const names = S.model.personen.map(p => p.name);
+    const cur = data[st.k] || [];
+    const chips = chipSelect(names, cur.filter(n => names.includes(n)), { onChange: v => { data[st.k] = [...v, ...extra()]; } });
+    const extraTa = micField({ rows: 2, placeholder: 'Andere Personen (z. B. „Elektriker Firma Huber“)', value: cur.filter(n => !names.includes(n)).join(', '), onFinal: t => { const f = findNames(t); if (f.length) chips.set([...new Set([...chips.get(), ...f])]); data[st.k] = [...chips.get(), ...extra()]; }, onChange: () => { data[st.k] = [...chips.get(), ...extra()]; }, onCommand: cmd });
+    const extra = () => { let t = extraTa.ta.value; for (const n of findNames(t)) t = t.replace(new RegExp(n, 'i'), ''); return t.split(/,|\bund\b/).map(s => s.trim()).filter(s => s.length > 2 && !findNames(s).length); };
+    box.append(el('label', { class: 'f' }, 'Antippen, wer dabei war:'), chips, el('label', { class: 'f' }, 'Oder sagen:'), extraTa);
+  } else if (st.type === 'time') {
+    const v = data[st.k] || {};
+    const b = el('input', { type: 'time', value: v.beginn || '' }), e = el('input', { type: 'time', value: v.ende || '' }), p = el('input', { type: 'number', min: 0, step: 5, value: v.pause ?? 0, inputmode: 'numeric' });
+    const upd = () => { data[st.k] = { beginn: b.value, ende: e.value, pause: +p.value || 0 }; };
+    [b, e, p].forEach(x => x.addEventListener('input', upd)); upd();
+    const mic = micField({ rows: 2, placeholder: 'z. B. „von 7 bis halb 12, 30 Minuten Pause“', onFinal: t => { const r = parseTimes(t); if (r.beginn) b.value = r.beginn; if (r.ende) e.value = r.ende; if (r.pause != null) p.value = r.pause; upd(); }, onCommand: cmd });
+    box.append(el('div', { class: 'grid' }, el('div', {}, el('label', { class: 'f' }, 'Beginn'), b), el('div', {}, el('label', { class: 'f' }, 'Ende'), e)), el('label', { class: 'f' }, 'Pause (Minuten)'), p, el('label', { class: 'f' }, 'Oder sagen:'), mic);
+  } else if (st.type === 'chips') {
+    box.append(chipSelect(st.options, data[st.k] || [], { multi: !!st.multi, onChange: v => { data[st.k] = v; } }));
+    if (st.extra) { const m = micField({ rows: 2, value: data[st.k + '_text'] || '', placeholder: st.extra, onChange: t => { data[st.k + '_text'] = t; }, onCommand: cmd }); box.append(el('label', { class: 'f' }, st.extra), m); }
+  } else {
+    box.append(micField({ value: data[st.k] || '', rows: st.rows || 5, placeholder: st.placeholder, onChange: t => { data[st.k] = t; }, onCommand: cmd }));
+  }
+  return box;
+}
+
 /* ---------- Assistent: eine Frage pro Bildschirm ---------- */
-function wizard({ steps, data, onDone, onBack, doneLabel = 'Fertig', titlePrefix = '' }) {
+function wizard({ steps, data, onDone, onBack, doneLabel = 'Fertig', titlePrefix = '', startAt = 0, onStep }) {
   const box = el('div');
-  let i = 0;
+  let i = Math.min(Math.max(0, startAt), steps.length - 1);
   const show = (speak) => {
     box.textContent = '';
-    const st = steps[i];
+    const st = steps[i]; onStep?.(i, st);
+    const cmd = c => { if (c === 'next' || c === 'finish') next(); else if (c === 'back') prev(); };
     box.append(
       el('div', { class: 'step' }, `${titlePrefix}Frage ${i + 1} von ${steps.length}`),
       el('div', { class: 'bar' }, el('i', { style: `width:${Math.round(i / steps.length * 100)}%` })),
       el('div', { class: 'row' }, el('p', { class: 'q', text: st.q }), el('button', { class: 'btn', style: 'flex:0 0 auto;min-height:44px', title: 'Frage vorlesen', 'aria-label': 'Frage vorlesen', onclick: () => Voice.speak(st.q + (st.hint ? '. ' + st.hint : '')) }, '🔊')),
-      st.hint ? el('p', { class: 'muted', text: st.hint }) : null);
-    const cmd = c => { if (c === 'next' || c === 'finish') next(); else if (c === 'back') prev(); };
-    if (st.type === 'persons') {
-      const names = S.model.personen.map(p => p.name);
-      const cur = data[st.k] || [];
-      const chips = chipSelect(names, cur.filter(n => names.includes(n)), { onChange: v => { data[st.k] = [...v, ...extra()]; } });
-      const extraTa = micField({ rows: 2, placeholder: 'Andere Personen (z. B. „Elektriker Firma Huber“)', value: cur.filter(n => !names.includes(n)).join(', '), onFinal: t => { const f = findNames(t); if (f.length) chips.set([...new Set([...chips.get(), ...f])]); data[st.k] = [...chips.get(), ...extra()]; }, onChange: () => { data[st.k] = [...chips.get(), ...extra()]; }, onCommand: cmd });
-      const extra = () => { let t = extraTa.ta.value; for (const n of findNames(t)) t = t.replace(new RegExp(n, 'i'), ''); return t.split(/,|\bund\b/).map(s => s.trim()).filter(s => s.length > 2 && !findNames(s).length); };
-      box.append(el('label', { class: 'f' }, 'Antippen, wer dabei war:'), chips, el('label', { class: 'f' }, 'Oder sagen:'), extraTa);
-    } else if (st.type === 'time') {
-      const v = data[st.k] || {};
-      const b = el('input', { type: 'time', value: v.beginn || '' }), e = el('input', { type: 'time', value: v.ende || '' }), p = el('input', { type: 'number', min: 0, step: 5, value: v.pause ?? 0, inputmode: 'numeric' });
-      const upd = () => { data[st.k] = { beginn: b.value, ende: e.value, pause: +p.value || 0 }; };
-      [b, e, p].forEach(x => x.addEventListener('input', upd)); upd();
-      const mic = micField({ rows: 2, placeholder: 'z. B. „von 7 bis halb 12, 30 Minuten Pause“', onFinal: t => { const r = parseTimes(t); if (r.beginn) b.value = r.beginn; if (r.ende) e.value = r.ende; if (r.pause != null) p.value = r.pause; upd(); }, onCommand: cmd });
-      box.append(el('div', { class: 'grid' }, el('div', {}, el('label', { class: 'f' }, 'Beginn'), b), el('div', {}, el('label', { class: 'f' }, 'Ende'), e)), el('label', { class: 'f' }, 'Pause (Minuten)'), p, el('label', { class: 'f' }, 'Oder sagen:'), mic);
-    } else if (st.type === 'chips') {
-      box.append(chipSelect(st.options, data[st.k] || [], { multi: !!st.multi, onChange: v => { data[st.k] = v; } }));
-      if (st.extra) { const m = micField({ rows: 2, value: data[st.k + '_text'] || '', placeholder: st.extra, onChange: t => { data[st.k + '_text'] = t; }, onCommand: cmd }); box.append(el('label', { class: 'f' }, st.extra), m); }
-    } else {
-      const m = micField({ value: data[st.k] || '', rows: st.rows || 5, placeholder: st.placeholder, onChange: t => { data[st.k] = t; }, onCommand: cmd });
-      box.append(m);
-    }
-    box.append(bottomBar(
-      el('button', { class: 'btn', onclick: prev }, i === 0 ? '← Abbrechen' : '← Zurück'),
-      el('button', { class: 'btn primary', onclick: next }, i === steps.length - 1 ? doneLabel + ' ✓' : 'Weiter →')));
+      st.hint ? el('p', { class: 'muted', text: st.hint }) : null,
+      stepInput(st, data, cmd),
+      bottomBar(
+        el('button', { class: 'btn', onclick: prev }, i === 0 ? '← Abbrechen' : '← Zurück'),
+        el('button', { class: 'btn primary', onclick: next }, i === steps.length - 1 ? doneLabel + ' ✓' : 'Weiter →')));
     if (speak) Voice.speak(st.q + (st.hint ? '. ' + st.hint : ''));
-    window.scrollTo(0, 0);
   };
-  const next = () => { Voice.stop(); if (i < steps.length - 1) { i++; show(true); } else onDone(); };
+  const next = () => { Voice.stop(); if (i < steps.length - 1) { i++; show(true); box.scrollIntoView?.({ block: 'start' }); } else onDone(); };
   const prev = () => { Voice.stop(); if (i > 0) { i--; show(true); } else onBack?.(); };
   box.goto = k => { i = Math.max(0, steps.findIndex(s => s.k === k)); show(true); };
   box.start = (speak = true) => show(speak);
@@ -916,16 +950,9 @@ async function openFile(f) {
   toast('Paket wird geöffnet …', 8000);
   try {
     const z = await JSZip.loadAsync(f);
-    const x = Object.values(z.files).find(e => !e.dir && /\.xlsx$/i.test(e.name) && !/(^|\/)(~\$|__MACOSX)/.test(e.name));
+    const x = zipExcel(z);
     if (!x) { toast('Im Paket ist keine Excel-Datei.', 6000); return; }
-    const imgs = Object.values(z.files).filter(e => !e.dir && /\.(jpe?g|png|heic|webp)$/i.test(e.name) && !/__MACOSX/.test(e.name) && !/(^|\/)Mails\//.test(e.name));
-    let n = 0;
-    for (const e of imgs) {
-      const parts = e.name.split('/'); const name = parts.pop(); const folder = parts.pop() || 'Fotos';
-      const old = await IDB.photo(name); if (old && !old.copy) continue;
-      const blob = new Blob([await e.async('arraybuffer')], { type: /png$/i.test(name) ? 'image/png' : 'image/jpeg' });
-      await IDB.putPhoto({ name, blob, folder, room: '', taken: 0, by: '', exported: true }); n++;
-    }
+    const n = await zipPhotos(z, true);
     const nm = await importMailFiles(z, x.name, true);
     await openBook(await x.async('arraybuffer'), x.name.split('/').pop(), true);
     toast(`Paket geöffnet: ${n} Originalfotos${nm ? `, ${nm} Mail-Anhänge` : ''} geladen`, 5000);
@@ -1010,6 +1037,7 @@ VIEWS.home = () => {
     di.addEventListener('change', () => { const d = parseDateInput(di.value); if (d) { S.date = d; LS.set('dayok', isoDate(new Date())); go('home'); } });
     return box;
   }
+  { const sb = syncBar(); if (sb) box.append(sb); }
   if (S.unsaved > 0) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `${S.unsaved} Änderung${S.unsaved > 1 ? 'en' : ''} noch nicht als Datei gespeichert.`), el('button', { class: 'btn primary', style: 'flex:0 0 auto', onclick: () => go('export') }, 'Speichern')));
   if (S.prot && S.prot.offen) box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Protokoll ${S.prot.nr} läuft noch.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('prot') }, 'Weiter')));
   if (S.entry && S.entry.room) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Eintrag Raum ${S.entry.room} ist noch offen.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('eintrag') }, 'Weiter')));
@@ -1034,7 +1062,7 @@ VIEWS.home = () => {
       el('b', {}, `Raum ${B.str('Bautagebuch', 'D' + r)} · ${serialToTimeStr(B.get('Bautagebuch', 'B' + r))} · ${B.str('Bautagebuch', 'E' + r)}`),
       el('p', { class: 'small summary', text: B.str('Bautagebuch', 'O' + r) || B.str('Bautagebuch', 'G' + r) })))));
   }
-  box.append(el('p', { class: 'small muted', style: 'margin-top:24px' }, `Datei: ${S.book.name} · App ${APP_VERSION}`));
+  box.append(el('p', { class: 'small muted', style: 'margin-top:24px' }, `Datei: ${S.book.name}${lastSavedText() ? ' · zuletzt gespeichert ' + lastSavedText() : ''} · App ${APP_VERSION}`));
   return box;
 };
 
@@ -1160,11 +1188,11 @@ function roomHistory(nr) {
     if (B.str('Bautagebuch', 'D' + r) !== nr) continue;
     const by = B.str('Bautagebuch', 'E' + r);
     if (!isBoss() && by && by !== S.me) continue;
-    out.push({ row: r, datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
+    out.push({ row: r, datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), notes: Object.fromEntries(B.str('Bautagebuch', 'Q' + r).split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
   }
   return out.reverse();
 }
-function showPhoto(p, row) {
+function showPhoto(p, row, note) {
   // row: Zeile im Bautagebuch, zu der das Foto gehört (dann kann man es verschieben oder entfernen)
   const url = URL.createObjectURL(p.blob); const close = () => { ov.remove(); URL.revokeObjectURL(url); };
   const may = row && (isBoss() || S.book.str('Bautagebuch', 'E' + row) === S.me);
@@ -1172,7 +1200,7 @@ function showPhoto(p, row) {
     el('button', { class: 'btn', onclick: () => { close(); roomPicker(`Foto in welchen Raum?`, nr => movePhoto(p.name, row, nr)); } }, '🚚 In anderen Raum'),
     el('button', { class: 'btn warn', onclick: async () => { if (!confirmBox('Foto aus diesem Eintrag entfernen?')) return; close(); await removePhotoFromRow(p.name, row); } }, '🗑 Entfernen')) : null;
   const ov = el('div', { class: 'lightbox', onclick: close },
-    el('img', { src: url, alt: p.name }), el('p', {}, p.name + (p.copy ? ' · Kopie aus der Excel' : ' · Original') + ' · Tippen schließt'), bar);
+    el('img', { src: url, alt: p.name }), note ? el('p', { style: 'font-size:1rem' }, '📝 ' + note) : null, el('p', {}, p.name + (p.copy ? ' · Kopie aus der Excel' : ' · Original') + ' · Tippen schließt'), bar);
   document.body.append(ov);
 }
 function roomPicker(title, onPick) {
@@ -1224,7 +1252,7 @@ function historyCard(nr) {
   const box = el('details', { class: 'card', open: true }, el('summary', {}, el('b', {}, `Bisher in diesem Raum (${h.length})`)));
   for (const e of h) {
     const th = el('div', { class: 'thumbs' });
-    (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p, e.row) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
+    (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p, e.row, e.notes[n]) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
       if (miss) { const zi = el('input', { type: 'file', accept: '.zip,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (f) { await loadOriginalsFromZip(f); render(); } } });
         th.after(infoTip(`${miss} Foto${miss > 1 ? 's' : ''} fehlen hier`, el('div', {}, 'Diese Fotos sind noch nicht auf diesem Gerät. Sie liegen im Projektordner (Fotos_…) oder im ZIP vom Handy.'),
           window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
@@ -1254,71 +1282,119 @@ async function addPhotos(files, entry) {
   }
   LS.set('entry', entry);
 }
-function photoStrip(entry, onChange) {
-  const thumbs = el('div', { class: 'thumbs' });
+/* ---------- Erfassen im Raum: Fotos sofort, drei Wege (geführt, frei sprechen, einzeln) ---------- */
+const MODES = { gefuehrt: '🧭 Geführt', frei: '🎤 Frei sprechen', einzeln: '☝️ Einzeln' };
+function allowedModes(name = S.me) { const z = zugOf(name); return z && /geführt|gefuehrt/i.test(z.erfassung || '') ? ['gefuehrt'] : Object.keys(MODES); }
+function prefMode() { const all = LS.get('modePref', {}) || {}; const m = all[S.me || '_']; return allowedModes().includes(m) ? m : allowedModes()[0]; }
+function setPrefMode(m) { const all = LS.get('modePref', {}) || {}; all[S.me || '_'] = m; LS.set('modePref', all); }
+function photoNote(entry, name, onDone) {
+  // ein Foto groß, darunter einsprechen oder schreiben, was darauf zu sehen ist
+  IDB.photo(name).then(p => {
+    if (!p) return; const url = URL.createObjectURL(p.blob); const close = () => { Voice.stop(); ov.remove(); URL.revokeObjectURL(url); onDone?.(); };
+    entry.notes = entry.notes || {};
+    const mf = micField({ rows: 3, value: entry.notes[name] || '', placeholder: 'Was sieht man auf dem Foto? (sprechen oder tippen)', onChange: t => { entry.notes[name] = t.trim(); LS.set('entry', entry); }, onCommand: c => { if (c === 'next' || c === 'finish') close(); } });
+    const ov = el('div', { class: 'lightbox notebox' }, el('div', { class: 'card stack', style: 'max-width:760px;width:100%;text-align:left' },
+      el('img', { src: url, alt: name, style: 'max-height:55vh;width:100%;object-fit:contain;border-radius:10px;background:#000' }),
+      el('p', { class: 'small muted', style: 'margin:0;color:inherit' }, name), mf,
+      el('div', { class: 'row' }, el('button', { class: 'btn warn', style: 'flex:0 0 auto', onclick: async () => { if (!confirmBox('Foto aus diesem Eintrag löschen?')) return; entry.fotos = entry.fotos.filter(x => x !== name); delete entry.notes[name]; LS.set('entry', entry); await IDB.delPhoto(name); close(); } }, '🗑'),
+        el('button', { class: 'btn primary', onclick: close }, 'Fertig ✓'))));
+    document.body.append(ov);
+  });
+}
+function photoCard(E, redraw) {
+  const thumbs = el('div', { class: 'thumbs big' });
   const draw = async () => {
     thumbs.textContent = '';
-    for (const n of entry.fotos) { const p = await IDB.photo(n); if (!p) continue; thumbs.append(el('figure', { onclick: () => showPhoto(p) }, el('img', { src: URL.createObjectURL(p.blob), alt: 'Foto ' + n }), el('figcaption', {}, n.replace(/^.*_(\d{4}-\d{2}-\d{2})_/, '$1 ')))); }
+    for (const n of E.fotos) { const p = await IDB.photo(n); if (!p) continue; const note = (E.notes || {})[n];
+      thumbs.append(el('figure', { class: note ? 'noted' : '', onclick: () => photoNote(E, n, draw) }, el('img', { src: URL.createObjectURL(p.blob), alt: 'Foto ' + n }),
+        el('figcaption', {}, note ? '📝 ' + note.slice(0, 40) : n.replace(/^.*_\d{4}-\d{2}-\d{2}_(\d{2})-(\d{2})-(\d{2}).*$/, '$1:$2:$3 · 🎤 antippen')))); }
+    if (!E.fotos.length) thumbs.append(el('p', { class: 'small muted', style: 'margin:0' }, 'Noch keine Fotos in diesem Eintrag.'));
   };
-  const inp = el('input', { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; if (!fs.length) return; toast(`${fs.length} Foto${fs.length > 1 ? 's' : ''} gespeichert`); await addPhotos(fs, entry); draw(); onChange?.(); e.target.value = ''; } });
-  const gal = el('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; if (!fs.length) return; await addPhotos(fs, entry); draw(); onChange?.(); e.target.value = ''; } });
+  const add = async (fs, saidSaved) => { if (!fs.length) return; await addPhotos(fs, E); if (saidSaved) toast(`${fs.length} Foto${fs.length > 1 ? 's' : ''} gespeichert`); draw(); redraw?.(); };
+  const inp = el('input', { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, class: 'hidden', onchange: async e => { await add([...e.target.files], true); e.target.value = ''; } });
+  const gal = el('input', { type: 'file', accept: 'image/*', multiple: true, class: 'hidden', onchange: async e => { await add([...e.target.files]); e.target.value = ''; } });
   draw();
-  return el('div', { class: 'card' }, el('div', { class: 'row' }, el('button', { class: 'btn primary big', onclick: () => inp.click() }, '📷 Foto'), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => gal.click() }, 'aus Galerie')), inp, gal, thumbs,
-    el('p', { class: 'small muted' }, 'Name automatisch: Raum_Datum_Uhrzeit. Originalqualität bleibt erhalten.'));
+  return el('div', { class: 'card stack' }, el('div', { class: 'row' }, el('button', { class: 'btn primary big', onclick: () => inp.click() }, '📷 Foto'), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => gal.click() }, 'aus Galerie')), inp, gal, thumbs,
+    infoTip('Fotos', el('div', {}, 'Name automatisch: Raum_Datum_Uhrzeit, Originalqualität. Foto antippen: groß ansehen und dazu einsprechen oder schreiben.')));
 }
-VIEWS.eintrag = () => {
-  const E = S.entry || LS.get('entry', null); if (!E) { setTimeout(() => go('raum')); return el('div'); }
-  S.entry = E; const room = roomObj(E.room);
-  const box = el('div', { class: 'stack' });
-  box.append(el('div', { class: 'row' }, backBtn('raum', '← Raum wechseln'), el('button', { class: 'back', style: 'text-align:right', onclick: () => { if (confirmBox('Eintrag verwerfen?')) { S.entry = null; LS.set('entry', null); go('home'); } } }, 'Verwerfen ✕')));
-  box.append(el('h1', {}, E.room === 'allgemein' ? 'Allgemein' : `Raum ${room.nr}`, room.name ? el('span', { class: 'muted', style: 'font-weight:400' }, ' · ' + room.name) : null));
-  if (E.room !== 'allgemein') { const mc = roomMailCard(E.room); if (mc) box.append(mc); }
-  box.append(photoStrip(E));
-  if (E.room !== 'allgemein') { const hc = historyCard(E.room); if (hc) box.append(hc); }
-  const save = () => LS.set('entry', E);
-  if (!E.data.zeit) { const s = new Date(E.start); E.data.zeit = { beginn: fmtTime(s), ende: '', pause: 0 }; }
-  if (kiReady() && !E.mode) {
-    box.append(el('h2', {}, 'Wie willst du erfassen?'),
-      el('button', { class: 'btn primary big block', onclick: () => { E.mode = 'frei'; save(); go('eintrag'); } }, '🎤 Frei erzählen (KI sortiert)'),
-      el('button', { class: 'btn big block', onclick: () => { E.mode = 'schritte'; save(); go('eintrag'); } }, 'Schritt für Schritt (5 kurze Fragen)'));
-    return box;
+function fieldText(k, d) {
+  if (k === 'beteiligte') return (d.beteiligte || []).join(', ');
+  if (k === 'zeit') { const z = d.zeit || {}; return z.beginn && z.ende ? `${z.beginn}–${z.ende}${z.pause ? `, ${z.pause} min Pause` : ''}` : (z.beginn ? `ab ${z.beginn}` : ''); }
+  return d[k] || '';
+}
+function captureEinzeln(E, save) {
+  // jede Angabe einzeln: antippen, einsprechen oder schreiben, in beliebiger Reihenfolge
+  const box = el('div', { class: 'stack' }); const miss = btMissing(E.data);
+  for (const st of BT_STEPS) {
+    const open = E.open === st.k; const t = fieldText(st.k, E.data);
+    const head = el('button', { class: 'fieldrow' + (miss.includes(st.k) ? ' miss' : ' ok'), onclick: () => { E.open = open ? null : st.k; save(); go('eintrag'); } },
+      el('b', {}, (miss.includes(st.k) ? '○ ' : '✓ ') + BT_LABEL[st.k]), el('span', { class: 'small' }, t || 'fehlt noch · antippen'));
+    const card = el('div', { class: 'card stack fieldcard' + (open ? ' open' : '') }, head);
+    if (open) card.append(el('div', { class: 'fieldbody stack' }, el('p', { class: 'muted', style: 'margin:0' }, st.q), stepInput(st, E.data, c => { if (c === 'next' || c === 'finish') { const i = BT_STEPS.findIndex(x => x.k === st.k); E.open = BT_STEPS.slice(i + 1).find(x => btMissing(E.data).includes(x.k))?.k || null; save(); go('eintrag'); } }),
+      el('button', { class: 'btn block', onclick: () => { E.open = null; save(); go('eintrag'); } }, 'Übernehmen ✓')));
+    box.append(card);
   }
-  if (E.mode === 'frei' && !E.freiDone) {
-    box.append(el('p', { class: 'q' }, 'Erzähl einfach: Stand, was gemacht wurde, wer dabei war, von wann bis wann, Probleme.'));
-    const m = micField({ value: E.frei || '', rows: 8, onChange: t => { E.frei = t; save(); }, onCommand: c => { if (c === 'next' || c === 'finish') go2(); } });
-    const status = el('p', { class: 'small muted' });
-    const go2 = async () => {
-      if (!(E.frei || '').trim()) { toast('Erst etwas erzählen.'); return; }
-      status.textContent = 'KI sortiert …';
-      try {
-        const names = S.model.personen.map(p => p.name).join(', ');
-        const j = await aiJSON(`Du hilfst bei einem Bautagebuch-Eintrag (Lehmbau-Firma naturbo). Raum: ${E.room}. Erfasst von: ${S.me}. Bekannte Personen: ${names}.
+  return box;
+}
+function captureFrei(E, save) {
+  // frei erzählen, danach zuordnen: KI ordnet alles, oder Text markieren und auf ein Feld tippen
+  const box = el('div', { class: 'stack' });
+  box.append(el('p', { class: 'q', style: 'margin:0' }, 'Erzähl einfach. Danach ordnest du zu.'));
+  const m = micField({ value: E.frei || '', rows: 7, onChange: t => { E.frei = t; save(); } });
+  const st = el('p', { class: 'small muted' });
+  const assign = k => { const ta = m.ta; const sel = ta.value.slice(ta.selectionStart, ta.selectionEnd).trim(); const txt = sel || ta.value.trim(); if (!txt) { toast('Erst etwas sagen oder schreiben.'); return; }
+    if (k === 'beteiligte') { const f = findNames(txt); E.data.beteiligte = [...new Set([...(E.data.beteiligte || []), ...f])]; if (!f.length) { toast('Keinen bekannten Namen erkannt.'); return; } }
+    else if (k === 'zeit') { const r = parseTimes(txt); E.data.zeit = { ...(E.data.zeit || {}), ...Object.fromEntries(Object.entries(r).filter(([, v]) => v != null && v !== '')) }; }
+    else E.data[k] = [E.data[k], txt].filter(Boolean).join(' ').trim();
+    if (sel) { ta.value = (ta.value.slice(0, ta.selectionStart) + ta.value.slice(ta.selectionEnd)).replace(/\s{2,}/g, ' ').trim(); E.frei = ta.value; }
+    save(); toast(`→ ${BT_LABEL[k]} ✓`, 1500); go('eintrag'); };
+  box.append(m, el('label', { class: 'f' }, 'Markierten Text (oder alles) zuordnen:'),
+    el('div', { class: 'chips' }, BT_STEPS.map(x => el('button', { class: 'chip' + (btMissing(E.data).includes(x.k) ? '' : ' on'), onclick: () => assign(x.k) }, '→ ' + BT_LABEL[x.k]))));
+  if (kiReady()) box.append(el('button', { class: 'btn block', onclick: async e => {
+    if (!(E.frei || '').trim()) { toast('Erst etwas erzählen.'); return; }
+    e.target.disabled = true; st.textContent = 'KI ordnet zu …';
+    try {
+      const names = S.model.personen.map(p => p.name).join(', ');
+      const j = await aiJSON(`Du hilfst bei einem Bautagebuch-Eintrag (Lehmbau-Firma naturbo). Raum: ${E.room}. Erfasst von: ${S.me}. Bekannte Personen: ${names}.
 Diktat (Spracherkennung, kann Fehler enthalten):
 """${E.frei}"""
 Gib JSON zurück: {"stand": string, "gemacht": string, "beteiligte": [Namen; bekannte Namen exakt so schreiben], "beginn": "HH:MM" oder "", "ende": "HH:MM" oder "", "pause": Minuten als Zahl oder null, "probleme": string ("keine", wenn ausdrücklich keine), "zusammenfassung": 2-3 sachliche Sätze auf Deutsch}. Felder, die im Diktat nicht vorkommen, leer lassen. Nichts erfinden.`);
-        E.data.stand = j.stand || E.data.stand || ''; E.data.gemacht = j.gemacht || E.data.gemacht || '';
-        if (Array.isArray(j.beteiligte) && j.beteiligte.length) E.data.beteiligte = [...new Set([S.me, ...j.beteiligte])];
-        E.data.zeit = { beginn: j.beginn || E.data.zeit.beginn, ende: j.ende || E.data.zeit.ende, pause: j.pause ?? E.data.zeit.pause };
-        E.data.probleme = j.probleme || ''; E.kiSummary = j.zusammenfassung || '';
-        E.freiDone = true; save(); go('eintrag');
-      } catch (e) { status.textContent = 'KI nicht erreichbar (' + e.message + '). Ich frage stattdessen Schritt für Schritt.'; E.mode = 'schritte'; save(); setTimeout(() => go('eintrag'), 1800); }
-    };
-    box.append(m, status, bottomBar(el('button', { class: 'btn', onclick: () => { E.mode = 'schritte'; save(); go('eintrag'); } }, 'Schritt für Schritt'), el('button', { class: 'btn primary', onclick: go2 }, 'Weiter →')));
-    return box;
-  }
-  // Fehlende Angaben nachfragen
-  const missing = btMissing(E.data);
-  if (E.mode === 'frei' && E.freiDone && !E.wizardDone) {
-    const steps = BT_STEPS.filter(s => missing.includes(s.k));
-    if (steps.length) {
-      box.append(el('div', { class: 'alert hi' }, `Es fehlt noch: ${steps.map(s => BT_LABEL[s.k]).join(', ')}.`));
-      const wz = wizard({ steps, data: E.data, doneLabel: 'Fertig', onDone: () => { E.wizardDone = true; save(); go('btfertig'); }, onBack: () => { E.freiDone = false; save(); go('eintrag'); } });
-      box.append(wz); setTimeout(() => wz.start(true)); return box;
-    }
-    E.wizardDone = true; save(); setTimeout(() => go('btfertig')); return box;
-  }
-  const wz = wizard({ steps: BT_STEPS, data: new Proxy(E.data, { set(t, k, v) { t[k] = v; save(); return true; } }), doneLabel: 'Fertig', onDone: () => { E.wizardDone = true; save(); go('btfertig'); }, onBack: () => go('raum') });
-  box.append(wz); setTimeout(() => wz.start(true));
+      const d = E.data; d.stand = j.stand || d.stand || ''; d.gemacht = j.gemacht || d.gemacht || '';
+      if (Array.isArray(j.beteiligte) && j.beteiligte.length) d.beteiligte = [...new Set([...(d.beteiligte || []), ...j.beteiligte])];
+      d.zeit = { beginn: j.beginn || d.zeit?.beginn || '', ende: j.ende || d.zeit?.ende || '', pause: j.pause ?? d.zeit?.pause ?? 0 };
+      d.probleme = j.probleme || d.probleme || ''; E.kiSummary = j.zusammenfassung || ''; save(); toast('Zugeordnet. Bitte kurz prüfen.', 3000); go('eintrag');
+    } catch (err) { st.textContent = 'KI nicht erreichbar (' + err.message + '). Bitte von Hand zuordnen.'; e.target.disabled = false; }
+  } }, '✨ KI ordnet alles zu'), st);
+  box.append(el('h2', {}, 'Stand der Angaben'), captureEinzeln(E, save));
+  return box;
+}
+VIEWS.eintrag = () => {
+  const E = S.entry || LS.get('entry', null); if (!E) { setTimeout(() => go('raum')); return el('div'); }
+  S.entry = E; E.notes = E.notes || {}; const room = roomObj(E.room);
+  const save = () => LS.set('entry', E);
+  if (!E.data.zeit) { const s = new Date(E.start); E.data.zeit = { beginn: fmtTime(s), ende: '', pause: 0 }; }
+  if (!E.mode || !allowedModes().includes(E.mode)) { E.mode = prefMode(); save(); }
+  const box = el('div', { class: 'stack' });
+  box.append(el('div', { class: 'row' }, backBtn('raum', '← Raum wechseln'), el('button', { class: 'back', style: 'text-align:right', onclick: () => { if (confirmBox('Eintrag verwerfen?')) { for (const n of E.fotos) IDB.delPhoto(n); S.entry = null; LS.set('entry', null); go('home'); } } }, 'Verwerfen ✕')));
+  box.append(el('h1', {}, E.room === 'allgemein' ? 'Allgemein' : `Raum ${room.nr}`, room.name ? el('span', { class: 'muted', style: 'font-weight:400' }, ' · ' + room.name) : null));
+  // Weg wählen: schnell umschalten, wird je Person gemerkt
+  const modes = allowedModes();
+  const tabs = modes.length > 1 ? el('div', { class: 'tabs' }, modes.map(m => el('button', { class: 'tab' + (E.mode === m ? ' on' : ''), onclick: () => { E.mode = m; setPrefMode(m); save(); go('eintrag'); } }, MODES[m]))) : el('p', { class: 'small muted', style: 'margin:0' }, 'Erfassung: geführt, Schritt für Schritt.');
+  let cap;
+  if (E.mode === 'gefuehrt') {
+    const data = new Proxy(E.data, { set(t, k, v) { t[k] = v; save(); return true; } });
+    const startAt = E.jump ? Math.max(0, BT_STEPS.findIndex(x => x.k === E.jump)) : (E.step || 0); E.jump = null;
+    cap = wizard({ steps: BT_STEPS, data, doneLabel: 'Fertig', startAt, onStep: i => { E.step = i; save(); }, onDone: () => go('btfertig'), onBack: () => go('raum') });
+    setTimeout(() => cap.start(!E.quiet)); E.quiet = false;
+  } else if (E.mode === 'frei') cap = captureFrei(E, save);
+  else { if (E.jump) { E.open = E.jump; E.jump = null; } cap = el('div', { class: 'stack' }, captureEinzeln(E, save)); }
+  const miss = btMissing(E.data);
+  const finish = E.mode === 'gefuehrt' ? null : bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'),
+    el('button', { class: 'btn primary', onclick: () => go('btfertig') }, miss.length ? `Fertig? (${miss.length} fehlen)` : 'Fertig →'));
+  const main = el('div', { class: 'rg-main stack' }, photoCard(E), tabs, cap, finish);
+  const chg = E.room !== 'allgemein' ? roomMailCard(E.room) : null;
+  const hist = E.room !== 'allgemein' ? historyCard(E.room) : null;
+  box.append(el('div', { class: 'roomgrid' }, chg ? el('div', { class: 'rg-chg' }, chg) : null, main, hist ? el('div', { class: 'rg-hist' }, hist) : null));
   return box;
 };
 const BT_LABEL = { stand: 'Stand', gemacht: 'Was gemacht', beteiligte: 'Wer dabei', zeit: 'Beginn/Ende', probleme: 'Probleme' };
@@ -1341,32 +1417,36 @@ function btSummary(E) {
   if ((d.beteiligte || []).length) parts.push('Beteiligt: ' + d.beteiligte.join(', ') + (h != null ? ` (${String(h).replace('.', ',')} h, ${z.beginn}–${z.ende})` : '') + '.');
   if (d.probleme) parts.push(/^kein/i.test(d.probleme) ? 'Keine Probleme.' : 'Probleme: ' + d.probleme.replace(/\.?$/, '.'));
   if (E.fotos.length) parts.push(`${E.fotos.length} Foto${E.fotos.length > 1 ? 's' : ''}.`);
+  const notes = E.fotos.map(n => (E.notes || {})[n]).filter(Boolean); if (notes.length) parts.push('Zu den Fotos: ' + notes.map(x => x.replace(/\.?$/, '')).join('; ') + '.');
   return parts.join(' ');
 }
 VIEWS.btfertig = () => {
   const E = S.entry; if (!E) { setTimeout(() => go('home')); return el('div'); }
   const box = el('div', { class: 'stack' });
   const miss = btMissing(E.data);
-  const sum = E.summary || E.kiSummary || btSummary(E);
+  const sum = E.summaryEdited ? E.summary : (E.kiSummary || btSummary(E));
   E.summary = sum;
-  const ta = el('textarea', { rows: 6 }); ta.value = sum; ta.addEventListener('input', () => { E.summary = ta.value; LS.set('entry', E); });
+  const ta = el('textarea', { rows: 6 }); ta.value = sum; ta.addEventListener('input', () => { E.summary = ta.value; E.summaryEdited = true; LS.set('entry', E); });
   box.append(el('h1', {}, 'Zusammenfassung'), el('div', { class: 'card summary', style: 'font-size:1.05rem' }, sum));
-  if (miss.length) box.append(el('div', { class: 'alert hi' }, 'Was fehlt noch: ', miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => { E.mode = 'schritte'; E.wizardDone = false; LS.set('entry', E); go('eintrag'); setTimeout(() => $('#app').querySelector('div')); } }, BT_LABEL[k]))));
+  const jump = k => { E.jump = k; if (E.mode === 'frei') E.mode = allowedModes().includes('einzeln') ? 'einzeln' : 'gefuehrt'; LS.set('entry', E); go('eintrag'); };
+  if (miss.length) box.append(el('div', { class: 'alert warn' }, el('b', {}, 'Noch nicht vollständig, so kann der Eintrag nicht abgeschlossen werden. Es fehlt: '), el('div', {}, miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => jump(k) }, BT_LABEL[k] + ' →')))));
   else box.append(el('div', { class: 'alert ok' }, '✓ Alles da.'));
   box.append(el('details', {}, el('summary', {}, 'Zusammenfassung ändern'), ta));
   if (kiReady() && !E.kiSummary) box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; e.target.textContent = 'KI formuliert …'; try { const t = await aiText(`Formuliere aus diesen Angaben eine sachliche Bautagebuch-Zusammenfassung in 2-3 Sätzen auf Deutsch, ohne Erfindungen:\n${btSummary(E)}`); E.summary = t.trim(); E.kiSummary = E.summary; LS.set('entry', E); go('btfertig'); } catch (err) { toast('KI nicht erreichbar: ' + err.message, 5000); e.target.disabled = false; e.target.textContent = '✨ Von KI formulieren lassen'; } } }, '✨ Von KI formulieren lassen'));
-  box.append(el('button', { class: 'btn block', onclick: () => { E.mode = 'schritte'; E.wizardDone = false; LS.set('entry', E); go('eintrag'); } }, 'Angaben bearbeiten'));
+  box.append(el('button', { class: 'btn block', onclick: () => go('eintrag') }, '← Angaben bearbeiten'));
   Voice.speak('Zusammenfassung. ' + sum + (miss.length ? ' Es fehlt noch: ' + miss.map(k => BT_LABEL[k]).join(', ') : ''));
-  box.append(bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'), el('button', { class: 'btn primary', onclick: () => saveBT(E) }, 'Speichern ✓')));
+  box.append(bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'), el('button', { class: 'btn primary', disabled: miss.length ? true : null, title: miss.length ? 'Erst alles ausfüllen' : '', onclick: () => { if (btMissing(E.data).length) { toast('Erst alles ausfüllen.'); return; } saveBT(E); } }, miss.length ? `🔒 ${miss.length} fehlen` : 'Speichern ✓')));
   return box;
 };
 async function saveBT(E) {
+  if (btMissing(E.data).length) { toast('Erst alles ausfüllen.'); return; }
   const B = S.book; const d = E.data, z = d.zeit || {};
   const r = B.nextFree('Bautagebuch', 'A', 5, 504); if (!r) { toast('Bautagebuch ist voll (500 Zeilen). Bitte neue Datei anlegen.', 6000); return; }
   const now = nowOnDate();
   const beg = parseTimeStr(z.beginn), end = parseTimeStr(z.ende), pause = +z.pause || 0;
   const bet = (d.beteiligte || []).filter(Boolean);
-  B.setRow('Bautagebuch', r, { A: dateSerial(S.date), B: timeSerial(now.getHours(), now.getMinutes()), D: E.room === 'allgemein' ? 'allgemein' : E.room, E: S.me, F: d.stand || '', G: d.gemacht || '', H: bet.join(', '), I: beg, J: end, K: pause, M: d.probleme || '', N: E.fotos.join('\n'), O: E.summary || btSummary(E) });
+  B.setRow('Bautagebuch', r, { A: dateSerial(S.date), B: timeSerial(now.getHours(), now.getMinutes()), D: E.room === 'allgemein' ? 'allgemein' : E.room, E: S.me, F: d.stand || '', G: d.gemacht || '', H: bet.join(', '), I: beg, J: end, K: pause, M: d.probleme || '', N: E.fotos.join('\n'), O: E.summary || btSummary(E), Q: E.fotos.filter(n => (E.notes || {})[n]).map(n => `${n}: ${E.notes[n]}`).join('\n') || null });
+  if (!B.str('Bautagebuch', 'Q4')) B.set('Bautagebuch', 'Q4', 'Foto-Notizen');
   for (const n of bet) {
     const a = B.nextFree('Anwesenheit', 'A', 5, 1004); if (!a) break;
     B.setRow('Anwesenheit', a, { A: dateSerial(S.date), E: n, H: 'Bautagebuch', I: E.room === 'allgemein' ? 'Baustelle' : 'Raum ' + E.room, J: 'vor Ort', K: beg, L: end, M: pause, P: S.me, Q: dtSerial(new Date()) });
@@ -1729,9 +1809,10 @@ VIEWS.setup = () => {
   // Zugänge
   if (B.has('Zugänge')) {
     const zl = el('div', { class: 'list' });
-    const roleSel = z => { const x = el('select', { style: 'max-width:200px;margin-top:4px', onchange: async () => { B.set('Zugänge', 'C' + z.row, x.value); if (PW_ROLE.test(x.value)) ['I', 'J', 'K', 'L', 'M', 'N'].forEach((c, i) => B.set('Zugänge', c + z.row, 'JJJJJN'[i] === 'J' ? 'Ja' : 'Nein')); await commit(`${z.name}: ${x.value}`); go('setup'); } }, m.lists.Rolle.map(r => el('option', { value: r }, r))); x.value = z.rolle; return x; };
+    const erfSel = z => { const x = el('select', { style: 'max-width:200px;margin-top:4px', title: 'Wie darf diese Person erfassen?', onchange: async () => { if (!B.str('Zugänge', 'Q6')) B.set('Zugänge', 'Q6', 'Erfassung'); B.set('Zugänge', 'Q' + z.row, x.value === 'frei' ? null : x.value); await commit(`${z.name}: Erfassung ${x.value}`); go('setup'); } }, el('option', { value: 'frei' }, 'Erfassung: alle Wege'), el('option', { value: 'nur geführt' }, 'Erfassung: nur geführt')); x.value = /geführt/i.test(z.erfassung || '') ? 'nur geführt' : 'frei'; return x; };
+    const roleSel = z => { const x = el('select', { style: 'max-width:200px;margin-top:4px', title: 'Rolle', onchange: async () => { B.set('Zugänge', 'C' + z.row, x.value); if (PW_ROLE.test(x.value)) ['I', 'J', 'K', 'L', 'M', 'N'].forEach((c, i) => B.set('Zugänge', c + z.row, 'JJJJJN'[i] === 'J' ? 'Ja' : 'Nein')); await commit(`${z.name}: ${x.value}`); go('setup'); } }, m.lists.Rolle.map(r => el('option', { value: r }, r))); x.value = z.rolle; return x; };
     for (const z of m.zug) zl.append(el('div', {}, el('b', {}, z.name, PW_ROLE.test(z.rolle) ? (z.pw ? ' 🔒' : ' 🔓 (Passwort beim ersten Start)') : ''), el('div', { class: 'small muted' }, [z.rolle, z.ki || 'Standard-KI', z.profil].filter(Boolean).join(' · ')),
-      isBoss() ? roleSel(z) : null,
+      isBoss() ? el('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, roleSel(z), erfSel(z)) : null,
       z.pw ? el('button', { class: 'back', onclick: async () => { if (!confirmBox(`Passwort von ${z.name} zurücksetzen?`)) return; B.set('Zugänge', 'P' + z.row, null); await commit('Zurückgesetzt. Beim nächsten Start neues Passwort.'); go('setup'); } }, 'Passwort zurücksetzen') : null));
     zl.append(el('div', { class: 'small muted' }, 'Rollen „Admin (Büro)“, „Chef“ und „Bauleitung“ brauchen ein Passwort und sehen alles. Alle anderen tippen nur ihren Namen und sehen nur ihre eigenen Einträge.'));
     const pn = el('select', {}, m.personen.filter(p => !m.zug.some(z => z.name === p.name)).map(p => el('option', { value: p.name }, p.name)));
@@ -1823,18 +1904,29 @@ async function buildPackage(all) {
   return { blob, ps };
 }
 async function markExported(ps) { for (const p of ps) { p.exported = true; await IDB.putPhoto(p); } for (const f of ps.mailFiles || []) await MailFiles.put(f.ordner, f.name, f.blob, true); S.unsaved = 0; LS.set('unsaved', 0); }
+/* Gemeinsame ZIP-Helfer: Excel im Paket finden, Originalfotos übernehmen, Paket speichern */
+const zipExcel = z => Object.values(z.files).find(e => !e.dir && /\.xlsx$/i.test(e.name) && !/(^|\/)(~\$|__MACOSX)/.test(e.name));
+async function zipPhotos(z, exported, onlyFotos) {
+  let n = 0;
+  for (const e of Object.values(z.files)) {
+    if (e.dir || !/\.(jpe?g|png|heic|webp)$/i.test(e.name) || /__MACOSX|(^|\/)Mails\//.test(e.name)) continue;
+    const parts = e.name.split('/'); const name = parts.pop(); const folder = parts.pop() || 'Fotos';
+    if (onlyFotos && !/^Fotos_/.test(folder)) continue;
+    const old = await IDB.photo(name); if (old && !old.copy) continue;
+    await IDB.putPhoto({ name, blob: new Blob([await e.async('arraybuffer')], { type: /png$/i.test(name) ? 'image/png' : 'image/jpeg' }), folder, room: '', taken: 0, by: '', exported }); n++;
+  }
+  return n;
+}
+async function savePackageZip() {
+  const base = S.book.name.replace(/\.xlsx$/i, ''); let ps;
+  if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); return true; }
+  return false;
+}
 /* Originalfotos (und Mail-Anhänge) aus einem Paket laden, ohne die Excel zu ersetzen */
 async function loadOriginalsFromZip(f) {
   toast('Originalfotos werden geladen …', 8000);
   try {
-    const z = await JSZip.loadAsync(f); let n = 0;
-    for (const e of Object.values(z.files)) {
-      if (e.dir || !/\.(jpe?g|png|heic|webp)$/i.test(e.name) || /__MACOSX|(^|\/)Mails\//.test(e.name)) continue;
-      const parts = e.name.split('/'); const name = parts.pop(); const folder = parts.pop() || 'Fotos';
-      if (!/^Fotos_/.test(folder)) continue;
-      const old = await IDB.photo(name); if (old && !old.copy) continue;
-      await IDB.putPhoto({ name, blob: new Blob([await e.async('arraybuffer')], { type: /png$/i.test(name) ? 'image/png' : 'image/jpeg' }), folder, room: '', taken: 0, by: '', exported: false }); n++;
-    }
+    const z = await JSZip.loadAsync(f); const n = await zipPhotos(z, false, true);
     const nm = await importMailFiles(z, '', false);
     toast(`${n} Originalfotos geladen${nm ? `, ${nm} Mail-Dateien` : ''}. Jetzt „In Ordner speichern“.`, 7000); render();
   } catch (e) { toast('Konnte das Paket nicht lesen: ' + e.message, 6000); }
@@ -1855,25 +1947,59 @@ async function writePath(dir, path, blob, overwrite) {
 function stampSaved() { if (!S.book || !S.book.has('Projekt')) return; const d = new Date(); S.book.set('Projekt', 'B19', 'Zuletzt gespeichert (App)'); S.book.set('Projekt', 'C19', `${fmtDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${S.me || 'unbekannt'}`); }
 async function savedBytes() { stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
 function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
+/* ---------- Abgleich mit dem Projektordner ---------- */
+function usedPhotoNames() { const u = new Set(); const B = S.book; if (!B) return u; for (let r = 5; r <= 504; r++) for (const x of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); return u; }
+async function folderNewer(dir) {
+  // neuere Excel im Ordner als die, die dieses Gerät zuletzt geladen oder gespeichert hat?
+  try { if (!S.book) return null; const f = await (await dir.getFileHandle(S.book.name)).getFile(); if (f.lastModified <= (LS.get('syncMtime', 0) || 0) + 2000) return null;
+    let ls = ''; try { const O = await Book.open(await f.arrayBuffer(), f.name); ls = lastSavedText(O); if (ls && ls === lastSavedText()) { LS.set('syncMtime', f.lastModified); return null; } } catch (e) { }
+    return { file: f, ls }; } catch (e) { return null; }
+}
+async function mergeFolderFile(dir, f) {
+  // neuere Excel aus dem Ordner in meinen Stand übernehmen (neue Einträge, Protokolle, Personen …), danach Fotos holen
+  await mergeFromFile(f, true); await loadFolderPhotos(dir); LS.set('syncMtime', f.lastModified);
+}
+async function loadFolderPhotos(dir) {
+  let n = 0;
+  for await (const [sn, sd] of dir.entries()) { if (sd.kind !== 'directory' || !/^Fotos/i.test(sn)) continue;
+    for await (const [name, h] of sd.entries()) { if (h.kind !== 'file' || !/\.(jpe?g|png|heic|webp)$/i.test(name)) continue;
+      const old = await IDB.photo(name); if (old && !old.copy) continue;
+      const f = await h.getFile(); await IDB.putPhoto({ name, blob: f, folder: sn, room: old?.room || '', taken: old?.taken || f.lastModified, by: old?.by || '', exported: true }); n++; } }
+  return n;
+}
+async function syncCheck() {
+  // beim Start und wenn die App wieder nach vorne kommt: neuen Stand aus dem Ordner automatisch holen (nur ohne offene Änderungen)
+  if (!S.book || !window.showDirectoryPicker || S.syncBusy) return; S.syncBusy = true;
+  try {
+    const dir = await IDB.get('saveDir'); if (!dir) return;
+    if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { S.syncNeedsClick = true; render(); return; }
+    S.syncNeedsClick = false; const nw = await folderNewer(dir); if (!nw) return;
+    if (!S.unsaved && !S.entry) { const v = S.view, pa = S.params; await openBook(await nw.file.arrayBuffer(), nw.file.name, true); if (v && v !== 'home') go(v, pa); LS.set('syncMtime', nw.file.lastModified); const n = await loadFolderPhotos(dir); toast(`Neuer Stand geladen${nw.ls ? ': ' + nw.ls : ''}${n ? ` · ${n} neue Fotos` : ''}`, 7000); }
+    else { S.syncNewer = nw.ls || 'neuer Stand'; render(); }
+  } catch (e) { console.warn('syncCheck', e); } finally { S.syncBusy = false; }
+}
+function syncBar() {
+  // kleine Leiste auf der Startseite: Stand prüfen / neueren Stand übernehmen
+  if (!window.showDirectoryPicker || !LS.get('saveDirName', '')) return null;
+  if (S.syncNewer) return el('div', { class: 'alert hi stack' }, el('div', {}, el('b', {}, 'Im Ordner liegt ein neuerer Stand: '), S.syncNewer),
+    el('button', { class: 'btn primary block', onclick: async () => { const dir = await IDB.get('saveDir'); if ((await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') return; const nw = await folderNewer(dir); if (nw) await mergeFolderFile(dir, nw.file); S.syncNewer = null; toast('Übernommen. Deine Änderungen sind auch noch da. Jetzt 💾.', 7000); render(); } }, 'Übernehmen (meine Änderungen bleiben)'));
+  if (S.syncNeedsClick) return el('button', { class: 'btn block', onclick: async () => { const dir = await IDB.get('saveDir'); if ((await dir.requestPermission({ mode: 'readwrite' })) === 'granted') { S.syncNeedsClick = false; await syncCheck(); render(); } } }, `🔄 Neuesten Stand aus „${LS.get('saveDirName', '')}“ prüfen`);
+  return null;
+}
 async function loadFromFolder(choose) {
   // PC (Chrome/Edge): Excel UND Fotos direkt aus dem Projektordner holen. So kommen neue Fotos der Kollegen mit (die stehen nicht in der Excel).
   let dir = choose ? null : await IDB.get('saveDir');
   try { if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null; } catch (e) { dir = null; }
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); LS.set('saveDirName', dir.name); } }
   catch (e) { if (e.name !== 'AbortError') toast('Ordner geht hier nicht: ' + e.message, 6000); return false; }
-  const xs = []; const subs = [];
-  for await (const [n, h] of dir.entries()) { if (h.kind === 'file' && /\.xlsx$/i.test(n) && !/^~\$/.test(n)) xs.push(await h.getFile()); else if (h.kind === 'directory' && /^Fotos/i.test(n)) subs.push(h); }
+  const xs = [];
+  for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(n) && !/^~\$/.test(n)) xs.push(await h.getFile());
   if (!xs.length) { toast(`Im Ordner „${dir.name}“ liegt keine Excel.`, 6000); return false; }
   const x = (S.book && xs.find(f => f.name === S.book.name)) || xs.sort((a, b) => b.lastModified - a.lastModified)[0];
   if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen auf diesem Gerät sind noch nicht gespeichert. Trotzdem die Excel aus dem Ordner laden?`)) return false;
   toast('Lade Excel und Fotos aus „' + dir.name + '“ …', 8000);
-  let n = 0;
-  for (const sd of subs) for await (const [name, h] of sd.entries()) {
-    if (h.kind !== 'file' || !/\.(jpe?g|png|heic|webp)$/i.test(name)) continue;
-    const old = await IDB.photo(name); if (old && !old.copy) continue;
-    const f = await h.getFile(); await IDB.putPhoto({ name, blob: f, folder: sd.name, room: old?.room || '', taken: old?.taken || f.lastModified, by: old?.by || '', exported: true }); n++;
-  }
-  await openBook(await x.arrayBuffer(), x.name, true);
+  const n = await loadFolderPhotos(dir);
+  await openBook(await x.arrayBuffer(), x.name, true); LS.set('syncMtime', x.lastModified);
   const ls = lastSavedText(); toast(`Geladen aus „${dir.name}“: ${x.name}${ls ? ` · zuletzt gespeichert ${ls}` : ''}${n ? ` · ${n} neue Fotos` : ''}`, 8000);
   return true;
 }
@@ -1894,9 +2020,13 @@ async function saveToFolder(choose) {
   } catch (e) { dir = null; }
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); } }
   catch (e) { if (e.name === 'AbortError') return null; toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome öffnen. Ich speichere als ZIP.', 7000); return false; }
+  // Hat inzwischen jemand anderes in den Ordner gespeichert? Dann zuerst dessen Stand übernehmen, nichts überschreiben.
+  const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); await mergeFolderFile(dir, nw.file); }
   toast('Speichere in „' + dir.name + '“ …', 4000);
   await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
-  const ps = (await IDB.photos()).filter(p => !p.copy); let nf = 0;
+  try { LS.set('syncMtime', (await (await dir.getFileHandle(S.book.name)).getFile()).lastModified); } catch (e) { }
+  const used = usedPhotoNames();
+  const ps = (await IDB.photos()).filter(p => !p.copy && (!p.exported || used.has(p.name))); let nf = 0;
   for (const p of ps) if (await writePath(dir, `${p.folder}/${p.name}`, p.blob, false)) nf++;
   // verschobene/entfernte Fotos im Ordner aufräumen
   const tr = LS.get('trash', []) || []; const left = [];
@@ -1917,7 +2047,7 @@ VIEWS.export = () => {
   const origHint = el('div');
   IDB.photos().then(ps => { const n = ps.filter(p => !p.exported && !p.copy).length; const cp = ps.filter(p => p.copy).length; info.textContent = `${S.unsaved || 0} Änderungen in der Excel, ${n} neue Fotos noch nicht gespeichert (${ps.length - cp} Originalfotos auf dem Gerät).`;
     if (cp) origHint.append(infoTip(`${cp} Fotos nur als Vorschau`, el('div', {}, el('b', {}, `${cp} Fotos sind auf diesem Gerät nur als kleine Vorschau aus der Excel da.`), ' Die Originale werden nur gespeichert, wenn sie auf dem Gerät sind. Lade sie einmal aus dem Paket (ZIP). Deine Excel bleibt dabei, wie sie ist.'), origButton())); });
-  const zipSave = async () => { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } };
+  const zipSave = savePackageZip;
   const dn = LS.get('saveDirName', '');
   box.append(backBtn(), el('h1', {}, 'Speichern & Teilen'), info, origHint,
     odReady() ? el('div', { class: 'card stack' },
@@ -1929,7 +2059,7 @@ VIEWS.export = () => {
       dn ? el('button', { class: 'back', onclick: async () => { const r = await saveToFolder(true); if (r === false) await zipSave(); render(); } }, 'Anderen Ordner wählen') : null,
       el('p', { class: 'small muted', style: 'margin:0' }, 'Die Excel wird im Ordner ersetzt. Neue Fotos kommen in die Raumordner „Fotos_…“, Mail-Anhänge in „Mails/…“. Vorhandene Dateien bleiben. Am besten deinen Projektordner im OneDrive wählen.')) : null,
     el('button', { class: 'btn ' + (window.showDirectoryPicker || odReady() ? '' : 'primary ') + 'big block', onclick: async e => {
-      e.target.disabled = true; try { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } } finally { e.target.disabled = false; }
+      e.target.disabled = true; try { await savePackageZip(); } finally { e.target.disabled = false; }
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
     el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
@@ -2104,6 +2234,8 @@ async function boot() {
   if (S.book && /^Test_/.test(S.book.name) && typeof EGG_B64 !== 'undefined' && EGG_B64) { await openProjekt(); return; }
   if (S.book && /^Test_Projekt/.test(S.book.name)) loadBeispielFotos();
   window.addEventListener('beforeunload', e => { if (S.unsaved > 0) { e.preventDefault(); e.returnValue = ''; } });
+  setTimeout(syncCheck, 400);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncCheck(); });
 }
 document.addEventListener('DOMContentLoaded', boot);
 
@@ -2169,17 +2301,15 @@ function mergeRows(B, O, sheet, from, to, keyCols, firstCol = 'A') {
   }
   return n;
 }
-async function mergeFromFile(f) {
+async function mergeFromFile(f, quiet) {
   const B = S.book; if (!B) return;
   toast('Paket wird übernommen …', 8000);
-  let buf = null, imgs = [], zipRef = null;
+  let buf = null, zipRef = null;
   if (/\.zip$/i.test(f.name)) {
     const z = await JSZip.loadAsync(f);
-    const x = Object.values(z.files).find(e => !e.dir && /\.xlsx$/i.test(e.name) && !/(^|\/)(~\$|__MACOSX)/.test(e.name));
+    const x = zipExcel(z);
     if (!x) { toast('Im Paket ist keine Excel-Datei.', 6000); return; }
-    buf = await x.async('arraybuffer');
-    imgs = Object.values(z.files).filter(e => !e.dir && /\.(jpe?g|png|heic|webp)$/i.test(e.name) && !/__MACOSX/.test(e.name) && !/(^|\/)Mails\//.test(e.name));
-    zipRef = z;
+    buf = await x.async('arraybuffer'); zipRef = z;
   } else buf = await f.arrayBuffer();
   let O; try { O = await Book.open(buf, f.name); } catch (e) { toast('Datei ließ sich nicht lesen: ' + e.message, 6000); return; }
   if (!O.has('Bautagebuch')) { toast('Das ist keine Bautagebuch-Datei.', 6000); return; }
@@ -2209,20 +2339,14 @@ async function mergeFromFile(f) {
     mine.add(k); c.prot++;
   }
   // Fotos: Originale aus dem Paket, sonst die Kopien aus der Excel
-  c.foto = 0;
-  for (const e of imgs) {
-    const parts = e.name.split('/'); const name = parts.pop(); const folder = parts.pop() || 'Fotos';
-    const old = await IDB.photo(name); if (old && !old.copy) continue;
-    const blob = new Blob([await e.async('arraybuffer')], { type: /png$/i.test(name) ? 'image/png' : 'image/jpeg' });
-    await IDB.putPhoto({ name, blob, folder, room: '', taken: 0, by: '', exported: false }); c.foto++;
-  }
+  c.foto = zipRef ? await zipPhotos(zipRef, false) : 0;
   try { for (const [name, fe] of await O.embeddedPhotos()) { if (await IDB.photo(name)) continue; const blob = new Blob([await fe.async('arraybuffer')], { type: 'image/jpeg' }); await IDB.putPhoto({ name, blob, folder: 'Fotos_' + name.replace(/_\d{4}-\d{2}-\d{2}_.*$/, ''), room: '', taken: 0, by: '', exported: true, copy: true }); } } catch (e) { }
   S.model = readModel(B);
   const total = c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum + c.mail;
   const msg = total || c.foto ? `Übernommen: ${c.bt} Bautagebuch-Einträge, ${c.prot} Protokolle, ${c.fahrt} Fahrten, ${c.foto} Fotos${c.mail ? ', ' + c.mail + ' Mails' : ''}${c.pers ? ', ' + c.pers + ' Personen' : ''}${c.raum ? ', ' + c.raum + ' Räume' : ''}. Bitte danach „Paket speichern“.` : 'Nichts Neues im Paket, alles war schon da.';
-  if (total) await commit(msg); else toast(msg, 7000);
-  if (total) toast(msg, 8000);
-  go('home');
+  if (total) await commit(quiet ? null : msg); else if (!quiet) toast(msg, 7000);
+  if (total && !quiet) toast(msg, 8000);
+  if (!quiet) go('home');
   return c;
 }
 function mergeButton() {

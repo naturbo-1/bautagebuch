@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.22 (08.12.2026)';
+const APP_VERSION = '1.23 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -943,7 +943,7 @@ async function openBook(buf, name, quiet) {
     await IDB.set('wb', { bytes: new Uint8Array(buf), name, ts: Date.now() });
     S.unsaved = 0; LS.set('unsaved', 0);
     const n = await importEmbeddedPhotos(b);
-    if (n && !quiet) toast(`${n} Fotos aus der Excel geladen`);
+    if (!quiet) { const ls = lastSavedText(b); toast(`Geladen: ${name}${ls ? ` · zuletzt gespeichert ${ls}` : ''}${n ? ` · ${n} Fotos` : ''}`, 7000); }
     go('home');
   } catch (e) { toast('Konnte die Datei nicht öffnen: ' + e.message, 6000); }
 }
@@ -1036,7 +1036,8 @@ function loadCurrentCard(after = () => go('ichbin')) {
   return el('div', { class: 'card stack' }, inp,
     odReady() ? el('button', { class: 'btn primary block', onclick: async () => { await odOpenLatest(); if (S.book) setTimeout(after, 30); } }, '☁️ Neueste Excel aus OneDrive laden') : null,
     el('button', { class: 'btn ' + (odReady() ? '' : 'primary ') + 'block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
-    el('div', { class: 'small muted' }, 'Gerade offen: ' + (S.book?.name || '–') + '. Lade zuerst die neueste Excel (z. B. aus dem OneDrive), dann gelten dein Zugang und dein Passwort von dort.'));
+    el('div', { class: 'small' }, el('b', {}, 'Gerade offen: '), (S.book?.name || '–'), lastSavedText() ? el('div', {}, el('b', {}, 'Zuletzt gespeichert: '), lastSavedText()) : null),
+    el('div', { class: 'small muted' }, 'Lade zuerst die neueste Excel (z. B. aus dem OneDrive). Steht beim Laden ein älterer Stand da, ist OneDrive noch nicht fertig: kurz warten und noch einmal laden.'));
 }
 
 /* ---------- Ich bin … ---------- */
@@ -1074,7 +1075,7 @@ function pwView(name) {
       box.textContent = '';
       box.append(el('h1', {}, '✓ Passwort festgelegt'),
         el('p', {}, 'Wichtig: Speichere jetzt die Excel und ersetze damit deine bisherige Datei (z. B. im OneDrive). Dann gilt dasselbe Passwort auf jedem Gerät.'),
-        el('button', { class: 'btn primary big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await S.book.bytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); go('home'); } } }, '📄 Excel jetzt speichern'),
+        el('button', { class: 'btn primary big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); go('home'); } } }, '📄 Excel jetzt speichern'),
         el('button', { class: 'btn block', onclick: () => go('home') }, 'Später'));
       return;
     }
@@ -1747,7 +1748,7 @@ async function saveFile(name, blobOrFn) {
 function dlLink(name, blob) { const a = el('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000); return true; }
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 async function buildPackage(all) {
-  const zip = new JSZip(); const bytes = await S.book.bytes();
+  const zip = new JSZip(); const bytes = await savedBytes();
   zip.file(S.book.name, bytes);
   const ps = (await IDB.photos()).filter(p => !p.copy && (all || !p.exported));
   for (const p of ps) zip.file(`${p.folder}/${p.name}`, p.blob, { binary: true });
@@ -1786,6 +1787,10 @@ async function writePath(dir, path, blob, overwrite) {
   if (!overwrite) { try { await d.getFileHandle(name); return false; } catch (e) { } }
   const fh = await d.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return true;
 }
+// „Zuletzt gespeichert“ steht in der Excel (Projekt B19/C19): wann und von wem. So sieht jeder, ob er den neuesten Stand hat.
+function stampSaved() { if (!S.book || !S.book.has('Projekt')) return; const d = new Date(); S.book.set('Projekt', 'B19', 'Zuletzt gespeichert (App)'); S.book.set('Projekt', 'C19', `${fmtDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${S.me || 'unbekannt'}`); }
+async function savedBytes() { stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
+function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
 async function autoSave() {
   // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
   try {
@@ -1805,7 +1810,7 @@ async function saveToFolder(choose) {
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); } }
   catch (e) { if (e.name === 'AbortError') return null; toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome öffnen. Ich speichere als ZIP.', 7000); return false; }
   toast('Speichere in „' + dir.name + '“ …', 4000);
-  await writePath(dir, S.book.name, new Blob([await S.book.bytes()], { type: XLSX_MIME }), true);
+  await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
   const ps = (await IDB.photos()).filter(p => !p.copy); let nf = 0;
   for (const p of ps) if (await writePath(dir, `${p.folder}/${p.name}`, p.blob, false)) nf++;
   const mf = await MailFiles.all(); let nm = 0;
@@ -1837,13 +1842,13 @@ VIEWS.export = () => {
     el('button', { class: 'btn ' + (window.showDirectoryPicker || odReady() ? '' : 'primary ') + 'big block', onclick: async e => {
       e.target.disabled = true; try { let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } } finally { e.target.disabled = false; }
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
-    el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await S.book.bytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
+    el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
   if (navigator.canShare) box.append(el('button', { class: 'btn big block', onclick: async () => {
     try {
       const { blob, ps } = await buildPackage(false);
       const file = new File([blob], `${base}_Paket_${isoDate(new Date())}.zip`, { type: 'application/zip' });
-      const x = new File([await S.book.bytes()], S.book.name, { type: XLSX_MIME });
+      const x = new File([await savedBytes()], S.book.name, { type: XLSX_MIME });
       const files = navigator.canShare({ files: [file] }) ? [file] : [x];
       await navigator.share({ files, title: 'Bautagebuch ' + (S.model.projekt.name || '') }); await markExported(files[0] === file ? ps : []); toast('Geteilt ✓');
     } catch (e) { if (e.name !== 'AbortError') toast('Teilen ging nicht: ' + e.message, 5000); }
@@ -2666,7 +2671,7 @@ async function odSave(retry = true) {
   if (!(await odAccess())) { await odLogin('save'); return null; }
   try {
     const base = await odBase(); toast('Speichere ins OneDrive …', 4000);
-    await odPut(base, S.book.name, new Blob([await S.book.bytes()], { type: XLSX_MIME }), true);
+    await odPut(base, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
     const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: `${f.ordner}/${f.name}`, blob: f.blob }))];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }

@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.27 (08.12.2026)';
+const APP_VERSION = '1.28 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1164,10 +1164,59 @@ function roomHistory(nr) {
   }
   return out.reverse();
 }
-function showPhoto(p) {
-  const url = URL.createObjectURL(p.blob);
-  const ov = el('div', { class: 'lightbox', onclick: () => { ov.remove(); URL.revokeObjectURL(url); } },
-    el('img', { src: url, alt: p.name }), el('p', {}, p.name + (p.copy ? ' · Kopie aus der Excel. Originale: Paket (ZIP) öffnen.' : ' · Original') + ' · Tippen schließt'));
+function showPhoto(p, row) {
+  // row: Zeile im Bautagebuch, zu der das Foto gehört (dann kann man es verschieben oder entfernen)
+  const url = URL.createObjectURL(p.blob); const close = () => { ov.remove(); URL.revokeObjectURL(url); };
+  const may = row && (isBoss() || S.book.str('Bautagebuch', 'E' + row) === S.me);
+  const bar = may ? el('div', { class: 'row', style: 'justify-content:center;flex-wrap:wrap;gap:8px', onclick: e => e.stopPropagation() },
+    el('button', { class: 'btn', onclick: () => { close(); roomPicker(`Foto in welchen Raum?`, nr => movePhoto(p.name, row, nr)); } }, '🚚 In anderen Raum'),
+    el('button', { class: 'btn warn', onclick: async () => { if (!confirmBox('Foto aus diesem Eintrag entfernen?')) return; close(); await removePhotoFromRow(p.name, row); } }, '🗑 Entfernen')) : null;
+  const ov = el('div', { class: 'lightbox', onclick: close },
+    el('img', { src: url, alt: p.name }), el('p', {}, p.name + (p.copy ? ' · Kopie aus der Excel' : ' · Original') + ' · Tippen schließt'), bar);
+  document.body.append(ov);
+}
+function roomPicker(title, onPick) {
+  const close = () => ov.remove();
+  const ov = el('div', { class: 'lightbox', style: 'overflow:auto', onclick: close }, el('div', { class: 'card stack', style: 'max-width:520px;margin:40px auto;text-align:left', onclick: e => e.stopPropagation() },
+    el('b', {}, title), el('div', { class: 'list' }, S.model.raeume.map(r => el('button', { class: 'btn block', style: 'justify-content:flex-start', onclick: () => { close(); onPick(r.nr); } }, el('b', {}, r.nr), ' ', r.name || ''))),
+    el('button', { class: 'back', onclick: close }, 'Abbrechen')));
+  document.body.append(ov);
+}
+function trashLater(rel) { const t = LS.get('trash', []) || []; if (!t.includes(rel)) t.push(rel); LS.set('trash', t); }
+async function removePhotoFromRow(name, row) {
+  const B = S.book; const list = B.str('Bautagebuch', 'N' + row).split(/\n+/).map(x => x.trim()).filter(Boolean).filter(x => x !== name);
+  B.set('Bautagebuch', 'N' + row, list.join('\n'));
+  const p = await IDB.photo(name); if (p && !p.copy) trashLater(`${p.folder}/${p.name}`); await IDB.delPhoto(name);
+  await commit('Foto entfernt'); render(); autoSave();
+}
+async function movePhoto(name, row, nr) {
+  const B = S.book; const from = B.str('Bautagebuch', 'D' + row); if (nr === from) return;
+  const t = roomObj(nr); const p = await IDB.photo(name); if (!p) { toast('Foto ist nicht auf diesem Gerät.'); return; }
+  const m = /_(\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}(?:_\d+)?)\.(\w+)$/.exec(name);
+  let nn = m ? `${safeName(t.ordner)}_${m[1]}.${m[2]}` : `${safeName(t.ordner)}_${name}`; let k = 2; while (await IDB.photo(nn)) nn = nn.replace(/(\.\w+)$/, `_${k++}$1`);
+  const folder = 'Fotos_' + safeName(t.ordner);
+  await IDB.putPhoto({ ...p, name: nn, folder, room: t.nr, exported: false, copy: false });
+  if (!p.copy) trashLater(`${p.folder}/${p.name}`); await IDB.delPhoto(name);
+  // aus dem alten Eintrag nehmen
+  B.set('Bautagebuch', 'N' + row, B.str('Bautagebuch', 'N' + row).split(/\n+/).map(x => x.trim()).filter(x => x && x !== name).join('\n'));
+  // im Zielraum: Eintrag vom selben Tag und derselben Person, sonst neuer Eintrag
+  const day = B.get('Bautagebuch', 'A' + row), by = B.str('Bautagebuch', 'E' + row);
+  let tr = null; for (let r = 5; r <= 504; r++) if (B.str('Bautagebuch', 'D' + r) === t.nr && B.get('Bautagebuch', 'A' + r) === day && B.str('Bautagebuch', 'E' + r) === by) tr = r;
+  if (tr) B.set('Bautagebuch', 'N' + tr, [B.str('Bautagebuch', 'N' + tr), nn].filter(Boolean).join('\n'));
+  else { tr = B.nextFree('Bautagebuch', 'A', 5, 504); if (!tr) { toast('Bautagebuch ist voll.'); return; }
+    B.setRow('Bautagebuch', tr, { A: day, B: B.get('Bautagebuch', 'B' + row), D: t.nr, E: by, F: `Foto (verschoben aus Raum ${from})`, N: nn, O: `Foto, verschoben aus Raum ${from}.` }); }
+  await commit(`Foto nach Raum ${t.nr} verschoben ✓`); render(); autoSave();
+}
+async function editEntry(row) {
+  const B = S.book; const f = el('textarea', { rows: 3 }); f.value = B.str('Bautagebuch', 'F' + row); const m = el('textarea', { rows: 4 }); m.value = B.str('Bautagebuch', 'M' + row);
+  const close = () => ov.remove();
+  const ov = el('div', { class: 'lightbox', style: 'overflow:auto', onclick: close }, el('div', { class: 'card stack', style: 'max-width:620px;margin:40px auto;text-align:left', onclick: e => e.stopPropagation() },
+    el('b', {}, `Eintrag ändern · Raum ${B.str('Bautagebuch', 'D' + row)}`), el('label', { class: 'f' }, 'Stand / Text'), f, el('label', { class: 'f' }, 'Probleme / Mängel'), m,
+    el('div', { class: 'row', style: 'flex-wrap:wrap' },
+      el('button', { class: 'btn primary', onclick: async () => { B.set('Bautagebuch', 'F' + row, f.value.trim()); B.set('Bautagebuch', 'M' + row, m.value.trim()); B.set('Bautagebuch', 'O' + row, [f.value.trim(), m.value.trim() && 'Probleme: ' + m.value.trim()].filter(Boolean).join(' ')); close(); await commit('Geändert ✓'); render(); autoSave(); } }, 'Speichern'),
+      el('button', { class: 'btn', onclick: () => { close(); roomPicker('Ganzen Eintrag in welchen Raum?', async nr => { B.set('Bautagebuch', 'D' + row, nr); for (const n of B.str('Bautagebuch', 'N' + row).split(/\n+/).filter(Boolean)) { /* Fotos bleiben unter ihrem Namen */ } await commit(`Eintrag nach Raum ${nr} verschoben ✓`); render(); autoSave(); }); } }, '🚚 Ganzen Eintrag verschieben'),
+      el('button', { class: 'btn warn', onclick: async () => { if (!confirmBox('Diesen Eintrag ganz löschen?')) return; for (const c of 'ABCDEFGHIJKLMNO') B.set('Bautagebuch', c + row, null); close(); await commit('Eintrag gelöscht'); render(); autoSave(); } }, '🗑 Löschen'),
+      el('button', { class: 'back', onclick: close }, 'Abbrechen'))));
   document.body.append(ov);
 }
 function historyCard(nr) {
@@ -1175,12 +1224,12 @@ function historyCard(nr) {
   const box = el('details', { class: 'card', open: true }, el('summary', {}, el('b', {}, `Bisher in diesem Raum (${h.length})`)));
   for (const e of h) {
     const th = el('div', { class: 'thumbs' });
-    (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
+    (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p, e.row) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
       if (miss) { const zi = el('input', { type: 'file', accept: '.zip,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (f) { await loadOriginalsFromZip(f); render(); } } });
         th.after(infoTip(`${miss} Foto${miss > 1 ? 's' : ''} fehlen hier`, el('div', {}, 'Diese Fotos sind noch nicht auf diesem Gerät. Sie liegen im Projektordner (Fotos_…) oder im ZIP vom Handy.'),
           window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
           zi, el('button', { class: 'btn block', onclick: () => zi.click() }, '🗜 Aus ZIP laden'))); } })();
-    box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by), e.stand ? el('p', {}, e.stand) : null,
+    box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by, (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'margin-left:8px;padding:2px 8px', onclick: () => editEntry(e.row) }, '✏️ Ändern') : null), e.stand ? el('p', {}, e.stand) : null,
       e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null, th));
   }
   return box;
@@ -1847,6 +1896,10 @@ async function saveToFolder(choose) {
   await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
   const ps = (await IDB.photos()).filter(p => !p.copy); let nf = 0;
   for (const p of ps) if (await writePath(dir, `${p.folder}/${p.name}`, p.blob, false)) nf++;
+  // verschobene/entfernte Fotos im Ordner aufräumen
+  const tr = LS.get('trash', []) || []; const left = [];
+  for (const rel of tr) { try { const parts = rel.split('/'); let d = dir; for (const x of parts.slice(0, -1)) d = await d.getDirectoryHandle(x); await d.removeEntry(parts.pop()); } catch (e) { if (e.name !== 'NotFoundError') left.push(rel); } }
+  LS.set('trash', left);
   const mf = await MailFiles.all(); let nm = 0;
   for (const f of mf) if (await writePath(dir, `${f.ordner}/${f.name}`, f.blob, false)) nm++;
   ps.mailFiles = mf; await markExported(ps);

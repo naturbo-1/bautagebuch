@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.24 (08.12.2026)';
+const APP_VERSION = '1.25 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -771,8 +771,11 @@ async function quickSave(e) {
   const b = e.currentTarget; if (b.disabled) return; b.disabled = true; b.textContent = '⏳';
   try {
     let r = false;
-    if (odReady()) { r = await odSave(); if (r === null) return; }
-    if (r === false && window.showDirectoryPicker) r = await saveToFolder(false);
+    // Gewählter Ordner auf diesem PC hat Vorrang (zuerst, solange der Klick noch „frisch“ ist: sonst verweigert der Browser die Ordnerfreigabe)
+    const hasDir = !!(window.showDirectoryPicker && await IDB.get('saveDir'));
+    if (hasDir) { r = await saveToFolder(false); if (r === null) return; }
+    else if (odReady()) { r = await odSave(); if (r === null) return; }
+    if (r === false && window.showDirectoryPicker && !hasDir) { r = await saveToFolder(false); if (r === null) return; }
     if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
     if (r === false) { const base = S.book.name.replace(/\.xlsx$/i, ''); let ps; if (await saveFile(`${base}_Paket_${isoDate(new Date())}.zip`, async () => { const r = await buildPackage(false); ps = r.ps; return r.blob; })) { await markExported(ps); toast('Paket gespeichert ✓'); } }
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
@@ -1799,9 +1802,8 @@ function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str(
 async function autoSave() {
   // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
   try {
-    if (odReady() && await odAccess()) { if (await odSave()) { render(); return; } }
-    if (!window.showDirectoryPicker) return;
-    const dir = await IDB.get('saveDir'); if (!dir) return;
+    const dir = window.showDirectoryPicker ? await IDB.get('saveDir') : null;
+    if (!dir) { if (odReady() && await odAccess()) { await odSave(); render(); } return; }
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { toast('Eintrag ist in der App. Noch 💾 tippen, dann steht er auch im Ordner.', 7000); return; }
     await saveToFolder(false); render();
   } catch (e) { console.warn('autoSave', e); }

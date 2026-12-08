@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.26 (08.12.2026)';
+const APP_VERSION = '1.27 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1176,7 +1176,10 @@ function historyCard(nr) {
   for (const e of h) {
     const th = el('div', { class: 'thumbs' });
     (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
-      if (miss) th.after(el('p', { class: 'small muted' }, `${miss} Foto${miss > 1 ? 's' : ''} nicht auf diesem Gerät. Paket (ZIP) öffnen oder unter „Speichern & Teilen“ Fotos laden.`)); })();
+      if (miss) { const zi = el('input', { type: 'file', accept: '.zip,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (f) { await loadOriginalsFromZip(f); render(); } } });
+        th.after(infoTip(`${miss} Foto${miss > 1 ? 's' : ''} fehlen hier`, el('div', {}, 'Diese Fotos sind noch nicht auf diesem Gerät. Sie liegen im Projektordner (Fotos_…) oder im ZIP vom Handy.'),
+          window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
+          zi, el('button', { class: 'btn block', onclick: () => zi.click() }, '🗜 Aus ZIP laden'))); } })();
     box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by), e.stand ? el('p', {}, e.stand) : null,
       e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null, th));
   }

@@ -204,12 +204,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.23 (08.12.2026)';
+const APP_VERSION = '1.24 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const NSCT = 'http://schemas.openxmlformats.org/package/2006/content-types';
 const XMLDECL = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+// Genau EINE XML-Kopfzeile. Manche Browser schreiben beim Serialisieren selbst eine dazu, doppelt = Datei beschädigt.
+const stripDecl = t => t.replace(/^\uFEFF?\s*(<\?xml[^?]*\?>\s*)+/, '');
+function xmlOut(doc) { return XMLDECL + stripDecl(new XMLSerializer().serializeToString(doc)); }
 
 /* ---------- kleine Helfer ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -255,7 +258,7 @@ function hours(beg, end, pause) { if (typeof beg !== 'number' || typeof end !== 
 /* ---------- Excel lesen/schreiben (nur XML der Zellen) ---------- */
 class Book {
   static async open(buf, name) { const b = new Book(); b.name = name || 'Bautagebuch.xlsx'; b.zip = await JSZip.loadAsync(buf); await b._init(); return b; }
-  async _xml(path) { const f = this.zip.file(path); if (!f) return null; const txt = await f.async('string'); const d = new DOMParser().parseFromString(txt, 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('Datei beschädigt: ' + path); return d; }
+  async _xml(path) { const f = this.zip.file(path); if (!f) return null; let txt = await f.async('string'); if (/^\uFEFF?\s*<\?xml[^?]*\?>\s*<\?xml/.test(txt)) { txt = XMLDECL + stripDecl(txt); this.zip.file(path, txt);  } /* Reparatur: doppelte Kopfzeile */ const d = new DOMParser().parseFromString(txt, 'application/xml'); if (d.getElementsByTagName('parsererror').length) throw new Error('Datei beschädigt: ' + path); return d; }
   _resolve(baseDir, target) {
     if (target.startsWith('/')) return target.slice(1);
     const parts = (baseDir + target).split('/'); const out = [];
@@ -373,7 +376,7 @@ class Book {
           if (dr) {
             const dd = await this._xml(relPathOf(tgt));
             for (const rr of dd.getElementsByTagNameNS(NSP, 'Relationship')) { if (rr.getAttribute('TargetMode') !== 'External') rr.setAttribute('Target', '/' + this._resolve(dirOf(tgt), rr.getAttribute('Target'))); }
-            this.zip.file(relPathOf(np), XMLDECL + ser.serializeToString(dd));
+            this.zip.file(relPathOf(np), xmlOut(dd));
           }
           r.setAttribute('Target', '/' + np);
           this._ctOverride('/' + np, 'application/vnd.openxmlformats-officedocument.drawing+xml');
@@ -384,10 +387,10 @@ class Book {
           for (const e of [...doc.getElementsByTagName('*')]) if (e.getAttributeNS(NSR, 'id') === id) e.parentNode.removeChild(e);
         }
       }
-      this.zip.file(relPathOf(newPath), XMLDECL + ser.serializeToString(srcRels));
+      this.zip.file(relPathOf(newPath), xmlOut(srcRels));
     }
     for (const sv of doc.getElementsByTagNameNS(NS, 'sheetView')) sv.removeAttribute('tabSelected');
-    this.zip.file(newPath, XMLDECL + ser.serializeToString(doc));
+    this.zip.file(newPath, xmlOut(doc));
     this._ctOverride('/' + newPath, 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
     let rid = 1; const ids = new Set([...this.wbRels.getElementsByTagNameNS(NSP, 'Relationship')].map(r => r.getAttribute('Id')));
     while (ids.has('rIdNB' + rid)) rid++;
@@ -407,7 +410,7 @@ class Book {
     this.metaDirty = true; this.dirty.add(newName);
     // docProps/app.xml: Blattliste ist optional – entfernen, damit nichts widerspricht
     const app = await this._xml('docProps/app.xml');
-    if (app) { for (const tag of ['HeadingPairs', 'TitlesOfParts']) for (const e of [...app.getElementsByTagName(tag)]) e.parentNode.removeChild(e); this.zip.file('docProps/app.xml', XMLDECL + ser.serializeToString(app)); }
+    if (app) { for (const tag of ['HeadingPairs', 'TitlesOfParts']) for (const e of [...app.getElementsByTagName(tag)]) e.parentNode.removeChild(e); this.zip.file('docProps/app.xml', xmlOut(app)); }
     return newName;
   }
   _ctOverride(part, type) {
@@ -417,7 +420,7 @@ class Book {
   }
   async bytes() {
     const ser = new XMLSerializer();
-    for (const n of this.dirty) this.zip.file(this.sheetPath[n], XMLDECL + ser.serializeToString(this.docs[n]));
+    for (const n of this.dirty) this.zip.file(this.sheetPath[n], xmlOut(this.docs[n]));
     this.dirty.clear();
     // Excel soll beim Öffnen alles neu rechnen
     let calc = this.wbXml.getElementsByTagNameNS(NS, 'calcPr')[0];
@@ -427,9 +430,9 @@ class Book {
       // Rechenkette ist nach Änderungen ungültig – Excel baut sie neu
       for (const r of [...this.wbRels.getElementsByTagNameNS(NSP, 'Relationship')]) if (/calcChain$/.test(r.getAttribute('Type'))) { this.zip.remove(this._resolve('xl/', r.getAttribute('Target'))); r.parentNode.removeChild(r); }
       for (const o of [...this.ct.documentElement.getElementsByTagNameNS(NSCT, 'Override')]) if (/calcChain/.test(o.getAttribute('PartName'))) o.parentNode.removeChild(o);
-      this.zip.file('xl/workbook.xml', XMLDECL + ser.serializeToString(this.wbXml));
-      this.zip.file('xl/_rels/workbook.xml.rels', XMLDECL + ser.serializeToString(this.wbRels));
-      this.zip.file('[Content_Types].xml', XMLDECL + ser.serializeToString(this.ct));
+      this.zip.file('xl/workbook.xml', xmlOut(this.wbXml));
+      this.zip.file('xl/_rels/workbook.xml.rels', xmlOut(this.wbRels));
+      this.zip.file('[Content_Types].xml', xmlOut(this.ct));
       this.metaDirty = false;
     }
     return await this.zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
@@ -739,8 +742,10 @@ const S = {
   settings: Object.assign({ vorlesen: true }, LS.get('settings', {})),
   me: null, date: new Date(), unsaved: LS.get('unsaved', 0), entry: null, prot: LS.get('prot', null),
 };
-(function initMe() { const m = LS.get('me', null); if (m && m.day === isoDate(new Date())) { S.me = m.name; S.auth = m.auth || null; } })();
-function setMe(name, auth = false) { S.me = name; S.auth = auth ? name : null; LS.set('me', { name, day: isoDate(new Date()), auth: S.auth }); }
+// Das Gerät merkt sich, wer hier arbeitet (bis jemand oben auf den Namen tippt und wechselt). Anmeldung mit Passwort gilt 14 Tage.
+(function initMe() { const m = LS.get('me', null); if (m && m.name) { S.me = m.name; S.auth = m.auth && (m.authUntil || 0) > Date.now() ? m.auth : null; } })();
+function setMe(name, auth = false) { S.me = name; S.auth = auth ? name : null; LS.set('me', { name, day: isoDate(new Date()), auth: S.auth, authUntil: auth ? Date.now() + 14 * 864e5 : 0 }); }
+function meReady() { return !!(S.me && (S.model?.personen || []).some(p => p.name === S.me) && (!needsPw(S.me) || S.auth === S.me)); }
 function dayConfirmed() { return LS.get('dayok', '') === isoDate(new Date()); }
 function nowOnDate() { const n = new Date(); const d = new Date(S.date); d.setHours(n.getHours(), n.getMinutes(), n.getSeconds(), 0); return d; }
 
@@ -1031,7 +1036,7 @@ VIEWS.home = () => {
 };
 
 /* ---------- Aktuelle Excel laden (am Anfang immer anbieten) ---------- */
-function loadCurrentCard(after = () => go('ichbin')) {
+function loadCurrentCard(after = () => go(meReady() ? 'home' : 'ichbin')) {
   const inp = el('input', { type: 'file', accept: '.xlsx,.zip,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (!f) return; await openFile(f); if (S.book) setTimeout(after, 30); } });
   return el('div', { class: 'card stack' }, inp,
     odReady() ? el('button', { class: 'btn primary block', onclick: async () => { await odOpenLatest(); if (S.book) setTimeout(after, 30); } }, '☁️ Neueste Excel aus OneDrive laden') : null,
@@ -1050,7 +1055,7 @@ VIEWS.ichbin = ({ pick } = {}) => {
   const choose = p => { if (needsPw(p.name)) go('ichbin', { pick: p.name }); else { setMe(p.name); toast('Hallo ' + p.name.split(' ')[0] + '!'); go('home'); } };
   const row = p => el('div', { style: 'padding:0' }, el('button', { class: 'btn block', style: 'border:0;border-radius:0;justify-content:flex-start;min-height:64px;text-align:left', onclick: () => choose(p) },
     el('span', {}, el('b', {}, p.name, needsPw(p.name) ? ' 🔒' : ''), el('br'), el('span', { class: 'small muted' }, [p.firma, zugOf(p.name)?.rolle || p.position].filter(Boolean).join(' · ')))));
-  box.append(loadCurrentCard(), el('h1', {}, 'Wer bist du?'), el('p', { class: 'muted' }, 'Name antippen. Mit 🔒 braucht es ein Passwort (Chef, Büro, Bauleitung).'));
+  box.append(loadCurrentCard(), meReady() ? el('button', { class: 'btn primary big block', onclick: () => go('home') }, `Weiter als ${S.me} →`) : null, el('h1', {}, meReady() ? 'Oder andere Person' : 'Wer bist du?'), el('p', { class: 'muted' }, 'Name antippen. Mit 🔒 braucht es ein Passwort (Chef, Büro, Bauleitung).'));
   if (mit.length) box.append(el('div', { class: 'list' }, mit.map(row)));
   if (rest.length) box.append(el('details', {}, el('summary', {}, `Weitere Personen (${rest.length})`), el('div', { class: 'list' }, rest.map(row))));
   box.append(el('details', {}, el('summary', {}, 'Nicht in der Liste? Neu anlegen'), personForm(p => { setMe(p.name); go('home'); }, 'Ich bin neu – anlegen')));
@@ -2336,7 +2341,7 @@ Book.prototype.addSheet = function (name, xml, afterName) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   let i = 1; while (this.zip.file(`xl/worksheets/sheet${i}.xml`) || Object.values(this.sheetPath).includes(`xl/worksheets/sheet${i}.xml`)) i++;
   const newPath = `xl/worksheets/sheet${i}.xml`;
-  this.zip.file(newPath, XMLDECL + xml);
+  this.zip.file(newPath, XMLDECL + stripDecl(xml));
   this._ctOverride('/' + newPath, 'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
   let rid = 1; const ids = new Set([...this.wbRels.getElementsByTagNameNS(NSP, 'Relationship')].map(r => r.getAttribute('Id')));
   while (ids.has('rIdNB' + rid)) rid++;

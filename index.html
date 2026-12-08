@@ -1839,7 +1839,7 @@ VIEWS.export = () => {
   const dn = LS.get('saveDirName', '');
   box.append(backBtn(), el('h1', {}, 'Speichern & Teilen'), info, origHint,
     odReady() ? el('div', { class: 'card stack' },
-      el('button', { class: 'btn primary big block', onclick: async e => { e.target.disabled = true; try { await odSave(); } finally { e.target.disabled = false; render(); } } }, '☁️ Ins OneDrive speichern'),
+      el('button', { class: 'btn ' + (LS.get('saveDirName', '') ? '' : 'primary ') + 'big block', onclick: async e => { e.target.disabled = true; try { await odSave(); } finally { e.target.disabled = false; render(); } } }, '☁️ Ins OneDrive speichern (Microsoft-Anmeldung)'),
       el('p', { class: 'small muted', style: 'margin:0' }, 'Excel wird im OneDrive-Ordner ersetzt, neue Fotos und Mail-Anhänge kommen in ihre Unterordner. Geht auch am Handy.')) : null,
     !window.showDirectoryPicker ? el('div', { class: 'alert warn' }, noFolderText()) : null,
     window.showDirectoryPicker ? el('div', { class: 'card stack' },

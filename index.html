@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.25 (08.12.2026)';
+const APP_VERSION = '1.26 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1042,8 +1042,10 @@ VIEWS.home = () => {
 function loadCurrentCard(after = () => go(meReady() ? 'home' : 'ichbin')) {
   const inp = el('input', { type: 'file', accept: '.xlsx,.zip,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (!f) return; await openFile(f); if (S.book) setTimeout(after, 30); } });
   return el('div', { class: 'card stack' }, inp,
-    odReady() ? el('button', { class: 'btn primary block', onclick: async () => { await odOpenLatest(); if (S.book) setTimeout(after, 30); } }, '☁️ Neueste Excel aus OneDrive laden') : null,
-    el('button', { class: 'btn ' + (odReady() ? '' : 'primary ') + 'block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
+    window.showDirectoryPicker && LS.get('saveDirName', '') ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(false)) setTimeout(after, 30); } }, `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden (Excel + Fotos)`) : null,
+    odReady() && !(window.showDirectoryPicker && LS.get('saveDirName', '')) ? el('button', { class: 'btn primary block', onclick: async () => { await odOpenLatest(); if (S.book) setTimeout(after, 30); } }, '☁️ Neueste Excel aus OneDrive laden') : null,
+    el('button', { class: 'btn ' + (odReady() || (window.showDirectoryPicker && LS.get('saveDirName', '')) ? '' : 'primary ') + 'block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
+    window.showDirectoryPicker && !LS.get('saveDirName', '') ? el('button', { class: 'btn block', onclick: async () => { if (await loadFromFolder(true)) setTimeout(after, 30); } }, '📁 Projektordner wählen und laden (Excel + Fotos)') : null,
     el('div', { class: 'small' }, el('b', {}, 'Gerade offen: '), (S.book?.name || '–'), lastSavedText() ? el('div', {}, el('b', {}, 'Zuletzt gespeichert: '), lastSavedText()) : null),
     el('div', { class: 'small muted' }, 'Lade zuerst die neueste Excel (z. B. aus dem OneDrive). Steht beim Laden ein älterer Stand da, ist OneDrive noch nicht fertig: kurz warten und noch einmal laden.'));
 }
@@ -1799,6 +1801,28 @@ async function writePath(dir, path, blob, overwrite) {
 function stampSaved() { if (!S.book || !S.book.has('Projekt')) return; const d = new Date(); S.book.set('Projekt', 'B19', 'Zuletzt gespeichert (App)'); S.book.set('Projekt', 'C19', `${fmtDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${S.me || 'unbekannt'}`); }
 async function savedBytes() { stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
 function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
+async function loadFromFolder(choose) {
+  // PC (Chrome/Edge): Excel UND Fotos direkt aus dem Projektordner holen. So kommen neue Fotos der Kollegen mit (die stehen nicht in der Excel).
+  let dir = choose ? null : await IDB.get('saveDir');
+  try { if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null; } catch (e) { dir = null; }
+  try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); LS.set('saveDirName', dir.name); } }
+  catch (e) { if (e.name !== 'AbortError') toast('Ordner geht hier nicht: ' + e.message, 6000); return false; }
+  const xs = []; const subs = [];
+  for await (const [n, h] of dir.entries()) { if (h.kind === 'file' && /\.xlsx$/i.test(n) && !/^~\$/.test(n)) xs.push(await h.getFile()); else if (h.kind === 'directory' && /^Fotos/i.test(n)) subs.push(h); }
+  if (!xs.length) { toast(`Im Ordner „${dir.name}“ liegt keine Excel.`, 6000); return false; }
+  const x = (S.book && xs.find(f => f.name === S.book.name)) || xs.sort((a, b) => b.lastModified - a.lastModified)[0];
+  if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen auf diesem Gerät sind noch nicht gespeichert. Trotzdem die Excel aus dem Ordner laden?`)) return false;
+  toast('Lade Excel und Fotos aus „' + dir.name + '“ …', 8000);
+  let n = 0;
+  for (const sd of subs) for await (const [name, h] of sd.entries()) {
+    if (h.kind !== 'file' || !/\.(jpe?g|png|heic|webp)$/i.test(name)) continue;
+    const old = await IDB.photo(name); if (old && !old.copy) continue;
+    const f = await h.getFile(); await IDB.putPhoto({ name, blob: f, folder: sd.name, room: old?.room || '', taken: old?.taken || f.lastModified, by: old?.by || '', exported: true }); n++;
+  }
+  await openBook(await x.arrayBuffer(), x.name, true);
+  const ls = lastSavedText(); toast(`Geladen aus „${dir.name}“: ${x.name}${ls ? ` · zuletzt gespeichert ${ls}` : ''}${n ? ` · ${n} neue Fotos` : ''}`, 8000);
+  return true;
+}
 async function autoSave() {
   // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
   try {

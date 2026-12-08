@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.21 (08.12.2026)';
+const APP_VERSION = '1.22 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1312,6 +1312,7 @@ async function saveBT(E) {
   S.entry = null; LS.set('entry', null);
   Voice.speak('Gespeichert.');
   go('home');
+  autoSave();
 }
 let _cfm = null;
 function confirmBox(msg) {
@@ -1784,6 +1785,16 @@ async function writePath(dir, path, blob, overwrite) {
   const name = parts.pop();
   if (!overwrite) { try { await d.getFileHandle(name); return false; } catch (e) { } }
   const fh = await d.getFileHandle(name, { create: true }); const w = await fh.createWritable(); await w.write(blob); await w.close(); return true;
+}
+async function autoSave() {
+  // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
+  try {
+    if (odReady() && await odAccess()) { if (await odSave()) { render(); return; } }
+    if (!window.showDirectoryPicker) return;
+    const dir = await IDB.get('saveDir'); if (!dir) return;
+    if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { toast('Eintrag ist in der App. Noch 💾 tippen, dann steht er auch im Ordner.', 7000); return; }
+    await saveToFolder(false); render();
+  } catch (e) { console.warn('autoSave', e); }
 }
 async function saveToFolder(choose) {
   if (!window.showDirectoryPicker) { toast(noFolderText(), 9000); return false; }

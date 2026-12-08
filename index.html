@@ -204,7 +204,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.28 (08.12.2026)';
+const APP_VERSION = '1.29 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1729,7 +1729,9 @@ VIEWS.setup = () => {
   // Zugänge
   if (B.has('Zugänge')) {
     const zl = el('div', { class: 'list' });
+    const roleSel = z => { const x = el('select', { style: 'max-width:200px;margin-top:4px', onchange: async () => { B.set('Zugänge', 'C' + z.row, x.value); if (PW_ROLE.test(x.value)) ['I', 'J', 'K', 'L', 'M', 'N'].forEach((c, i) => B.set('Zugänge', c + z.row, 'JJJJJN'[i] === 'J' ? 'Ja' : 'Nein')); await commit(`${z.name}: ${x.value}`); go('setup'); } }, m.lists.Rolle.map(r => el('option', { value: r }, r))); x.value = z.rolle; return x; };
     for (const z of m.zug) zl.append(el('div', {}, el('b', {}, z.name, PW_ROLE.test(z.rolle) ? (z.pw ? ' 🔒' : ' 🔓 (Passwort beim ersten Start)') : ''), el('div', { class: 'small muted' }, [z.rolle, z.ki || 'Standard-KI', z.profil].filter(Boolean).join(' · ')),
+      isBoss() ? roleSel(z) : null,
       z.pw ? el('button', { class: 'back', onclick: async () => { if (!confirmBox(`Passwort von ${z.name} zurücksetzen?`)) return; B.set('Zugänge', 'P' + z.row, null); await commit('Zurückgesetzt. Beim nächsten Start neues Passwort.'); go('setup'); } }, 'Passwort zurücksetzen') : null));
     zl.append(el('div', { class: 'small muted' }, 'Rollen „Admin (Büro)“, „Chef“ und „Bauleitung“ brauchen ein Passwort und sehen alles. Alle anderen tippen nur ihren Namen und sehen nur ihre eigenen Einträge.'));
     const pn = el('select', {}, m.personen.filter(p => !m.zug.some(z => z.name === p.name)).map(p => el('option', { value: p.name }, p.name)));

@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.18 (07.12.2026)';
+const APP_VERSION = '1.19 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2540,7 +2540,8 @@ function roomMailCard(nr) {
    stehen in den Einstellungen (oder fest in ONEDRIVE_DEFAULT). Kein Geheimnis, kein Server. */
 const ONEDRIVE_DEFAULT = { clientId: '', tenant: 'organizations', folder: '' };
 // Eigener OneDrive-Pfad: Files.ReadWrite reicht (das hat die IT freigegeben). Nur ein Freigabe-Link braucht .All
-function odScopes() { return 'openid profile offline_access User.Read ' + (/^https?:\/\//i.test(odCfg().folder || '') ? 'Files.ReadWrite.All' : 'Files.ReadWrite'); }
+// .All nur für Freigabe-Link oder für einen Ordner, den jemand anderes geteilt hat (Verknüpfung). Braucht IT-Freigabe Files.ReadWrite.All.
+function odScopes() { return 'openid profile offline_access User.Read ' + (/^https?:\/\//i.test(odCfg().folder || '') || LS.get('od_shared', false) ? 'Files.ReadWrite.All' : 'Files.ReadWrite'); }
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 // Einstellungen stehen (unleserlich gemacht) in der Excel: Blatt Projekt, Zelle C18. So kennt jedes Gerät sie nach dem Laden der Excel.
 // Darin steht nur Ordner, Client-ID und Tenant-ID (kein Passwort, kein Schlüssel). Die Anmeldung macht jeder selbst bei Microsoft.
@@ -2599,7 +2600,7 @@ async function odAccess() {
   if (t?.refresh) { try { return (await odToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access; } catch (e) { /* neu anmelden */ } }
   return null;
 }
-function odLogout() { LS.set('od_tok', null); toast('Von Microsoft abgemeldet.'); }
+function odLogout() { LS.set('od_tok', null); LS.set('od_base', null); LS.set('od_shared', false); toast('Von Microsoft abgemeldet.'); }
 const odEnc = p => p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
 async function odFetch(path, opt = {}) {
   const tok = await odAccess(); if (!tok) { const e = new Error('Nicht angemeldet'); e.login = true; throw e; }
@@ -2618,9 +2619,15 @@ async function odBase() {
     if (!r.ok) throw new Error('Ordner-Link geht nicht: ' + (j.error?.message || r.status));
     base = `/drives/${j.parentReference.driveId}/items/${j.id}`;
   } else {
-    const p = odEnc(f); const r = await odFetch(p ? `/me/drive/root:/${p}?$select=id,parentReference` : '/me/drive/root?$select=id,parentReference'); const j = await r.json();
-    if (!r.ok) throw new Error(r.status === 404 ? `Ordner „${f}“ gibt es im OneDrive nicht.` : (j.error?.message || 'Fehler ' + r.status));
-    base = `/drives/${j.parentReference?.driveId || 'me'}/items/${j.id}`.replace('/drives/me/', '/me/drive/');
+    const p = odEnc(f); const r = await odFetch(p ? `/me/drive/root:/${p}?$select=id,parentReference,remoteItem` : '/me/drive/root?$select=id,parentReference'); const j = await r.json();
+    const who = LS.get('od_tok', {})?.user || 'diesem Konto';
+    if (!r.ok) throw new Error(r.status === 404 ? `Ordner „${f}“ gibt es im OneDrive von ${who} nicht. Mit dem Konto anmelden, dem der Ordner gehört, oder ihn dort als Verknüpfung „Zu Meine Dateien hinzufügen“.` : (j.error?.message || 'Fehler ' + r.status));
+    if (j.remoteItem) {
+      // Verknüpfung auf einen geteilten Ordner (gehört jemand anderem)
+      base = `/drives/${j.remoteItem.parentReference.driveId}/items/${j.remoteItem.id}`;
+      if (!LS.get('od_shared', false)) { LS.set('od_shared', true); LS.set('od_tok', null); const e = new Error('Geteilter Ordner: einmal neu anmelden.'); e.login = true; throw e; }
+      const t = await odFetch(`${base}?$select=id`); if (!t.ok) throw new Error(`Der Ordner „${f}“ ist geteilt, aber ${who} darf nicht hineinschreiben. Die Person, der er gehört, muss ihn mit „Kann bearbeiten“ freigeben.`);
+    } else base = `/drives/${j.parentReference?.driveId || 'me'}/items/${j.id}`.replace('/drives/me/', '/me/drive/');
   }
   LS.set('od_base', { folder: f, base }); return base;
 }

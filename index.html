@@ -136,7 +136,6 @@ body.printing #report{display:block;background:#fff;color:#2b1d17}
 #report .foot{margin-top:18px;border-top:1px solid #C0A57F;padding-top:6px;font-size:8pt;color:#7a5a4f}
 #report .warnc{background:#C62828;color:#fff;font-weight:700}
 @media print{
-  @page{size:A4;margin:12mm}
   body{background:#fff}
   #report .rbar{display:none}
   #report .page{max-width:none;padding:0}
@@ -185,16 +184,18 @@ header.top .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:480px){header.top img{height:22px}header.top .who{max-width:28%;padding:6px 8px}header.top .hbtn{width:34px;height:34px;font-size:.95rem}}
 
 .infotip{margin:2px 0;font-size:.9rem}.infotip>summary{cursor:pointer;color:var(--muted,#7a6a64);list-style:none;display:inline-block;padding:2px 0}.infotip>summary::-webkit-details-marker{display:none}.infotip[open]>summary{color:inherit}.infotip>div{margin-top:6px;padding:10px 12px;border-radius:10px;background:rgba(84,31,17,.06)}
-/* Raum: Erfassen. Am PC Goldener Schnitt: links 1,618 (Fotos + Erfassen), rechts 1 (Änderungen, Bisher) */
+/* Raum: Erfassen. Am PC Goldener Schnitt: links 1,618 (Fotos, Bisher, Erfassen), rechts 1 (Änderungen) */
 .roomgrid{display:flex;flex-direction:column;gap:14px}
-.roomgrid .rg-chg{order:0}.roomgrid .rg-main{order:1}.roomgrid .rg-hist{order:2}
+.roomgrid .rg-chg{order:0}.roomgrid .rg-main{order:1}
+.rg-none{display:none}
+.rg-main{display:flex;flex-direction:column}.rg-main>.rg-hist{order:9}
 @media (min-width:1000px){
-  .roomgrid{display:grid;grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);grid-template-rows:auto 1fr;gap:18px;align-items:start}
-  .roomgrid .rg-main{grid-column:1;grid-row:1 / span 2}
-  .roomgrid .rg-chg{grid-column:2;grid-row:1}
-  .roomgrid .rg-hist{grid-column:2;grid-row:2}
-  .roomgrid .rg-chg,.roomgrid .rg-hist{position:sticky;top:76px}
-  .roomgrid .rg-hist{max-height:calc(100vh - 100px);overflow:auto}
+  .roomgrid{display:grid;grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);gap:18px;align-items:start}
+  .roomgrid .rg-main{grid-column:1;grid-row:1}
+  .roomgrid .rg-chg{grid-column:2;grid-row:1;position:sticky;top:76px;max-height:calc(100vh - 100px);overflow:auto}
+  .rg-none{display:block}
+  .rg-main .rg-hist[open]{max-height:460px;overflow:auto}
+  .rg-main>.rg-hist{order:0}
 }
 .thumbs.big{grid-template-columns:repeat(auto-fill,minmax(130px,1fr))}
 .thumbs figure.noted img{outline:3px solid var(--hi);outline-offset:-3px}
@@ -214,6 +215,43 @@ header.top .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 button[disabled]{opacity:.55;cursor:not-allowed}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .tabs{background:rgba(255,255,255,.08)}}
 :root[data-theme="dark"] .tabs{background:rgba(255,255,255,.08)}
+
+/* Bericht 2.0: Querformat, Raum-Übersicht, Details, Fotos mit Notizen, Mails */
+#report .page.quer{max-width:277mm}
+#report a{color:#541F11}
+#report .rgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+#report .rtile{display:block;text-decoration:none;color:inherit;border:1px solid #C0A57F;border-left:6px solid #C0A57F;border-radius:6px;padding:7px 9px;break-inside:avoid;font-size:9pt}
+#report .rtile.prob{border-left-color:#FFB0C0}
+#report .rtile b{color:#541F11;font-size:11pt}
+#report .rmeta{color:#7a5a4f;font-size:8.5pt;margin:2px 0}
+#report .rstand{min-height:2.4em}
+#report .flag{display:inline-block;border-radius:10px;padding:1px 7px;margin:4px 4px 0 0;font-size:8pt;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#report .flag.ok{background:#efe6da;color:#541F11}#report .flag.p{background:#FFB0C0;color:#541F11}#report .flag.c{background:#541F11;color:#FFFBF9}
+#report .rsec{break-before:page}
+#report .rsec h2{display:flex;justify-content:space-between;align-items:baseline}
+#report .rsec h2 .up{font-size:9pt;font-weight:400}
+#report .rcols{display:grid;grid-template-columns:minmax(0,1.618fr) minmax(0,1fr);gap:12px;align-items:start}
+#report .rchg{border:1px solid #C0A57F;border-radius:6px;padding:8px;font-size:9pt}
+#report .rchgi{display:block;text-decoration:none;color:inherit;border-top:1px solid #eadfd2;padding:4px 0}
+#report .rchgi.c b{background:#FFB0C0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#report td{white-space:pre-line}
+#report .probtxt{color:#8a1c1c}
+#report .fbig .ph{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:12px;align-items:start;break-before:page;break-inside:avoid;margin:0}
+#report .fbig .ph img{width:100%;max-height:178mm;object-fit:contain;display:block}
+#report .fgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+#report .fgrid .ph{margin:0;break-inside:avoid;border:1px solid #eadfd2;border-radius:6px;padding:4px}
+#report .fgrid .ph img{width:100%;height:58mm;object-fit:cover;display:block;border-radius:4px}
+#report .ph.noted{border-color:#FFB0C0}
+#report .finfo{font-size:9pt;display:flex;flex-direction:column;gap:4px;padding-top:4px}
+#report .fbig .finfo{font-size:10.5pt;border-left:3px solid #C0A57F;padding-left:10px}
+#report .fnote{background:#FFB0C0;padding:3px 6px;border-radius:4px;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#report .fname{font-size:7.5pt;color:#7a5a4f;word-break:break-all}
+#report .brk{break-before:page}
+#report .mailfull{border-top:2px solid #541F11;margin-top:14px;padding-top:6px;break-inside:auto}
+#report .mtext{white-space:pre-line;font-size:9pt;margin:6px 0;max-width:200mm}
+#report .chip{display:inline-block;border:1px solid #C0A57F;border-radius:10px;padding:0 6px;margin:1px;font-size:8pt;text-decoration:none}
+@media print{#report .up{display:none}}
+@media screen and (max-width:700px){#report .rgrid,#report .fgrid{grid-template-columns:1fr 1fr}#report .rcols,#report .fbig .ph{grid-template-columns:1fr}}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -524,6 +562,9 @@ async function exifDate(file) {
 }
 
 /* ---------- Sprache: Diktat und Vorlesen ---------- */
+/* Lautsprecher je Person, Standard AUS (Leo: die App spricht nur, wenn man es will) */
+function speakerOn() { return !!(LS.get('speaker', {})[S.me || '']); }
+function setSpeaker(on) { const m = LS.get('speaker', {}); m[S.me || ''] = !!on; LS.set('speaker', m); if (!on) Voice.stopSpeak(); }
 const Voice = {
   dict: null, tts: null, SR: window.SpeechRecognition || window.webkitSpeechRecognition || null, active: null, rec: null,
   async init() {
@@ -564,8 +605,8 @@ const Voice = {
     h.onError?.('Tippe ins Feld und nutze das Mikrofon deiner Handy-Tastatur.'); h.onEnd?.();
   },
   stop() { if (this.dict && this.active) this.dict.stop().catch(() => { }); if (this.rec) { try { this.rec.stop(); } catch (e) { } } },
-  async speak(text) {
-    if (!S.settings.vorlesen || !text) return;
+  async speak(text, force) {
+    if (!text || (!force && !speakerOn())) return;
     try {
       if (this.tts) { await this.tts.speak(text.slice(0, 1900), { language: 'de' }); return; }
       if ('speechSynthesis' in window) {
@@ -768,7 +809,7 @@ function findRoomBySpeech(t, raeume) {
 <script>/* ================= Oberfläche ================= */
 const S = {
   book: null, model: null, view: 'home', params: {}, dl: null, sample: null,
-  settings: Object.assign({ vorlesen: true }, LS.get('settings', {})),
+  settings: Object.assign({}, LS.get('settings', {})),
   me: null, date: new Date(), unsaved: LS.get('unsaved', 0), entry: null, prot: LS.get('prot', null),
 };
 // Das Gerät merkt sich, wer hier arbeitet (bis jemand oben auf den Namen tippt und wechselt). Anmeldung mit Passwort gilt 14 Tage.
@@ -791,6 +832,7 @@ function header() {
   return el('header', { class: 'top' },
     el('img', { src: LOGO, alt: 'naturbo', onclick: () => go('home'), style: 'cursor:pointer' }),
     el('div', { class: 'meta' }, el('b', { text: p.name || 'Neues Bauvorhaben' }), `${WTAG[S.date.getDay()].slice(0, 2)} ${fmtDate(S.date)} · KW ${isoWeek(S.date)}`),
+    el('button', { class: 'hbtn', title: speakerOn() ? 'Lautsprecher an (antippen zum Ausschalten)' : 'Lautsprecher aus (antippen: Fragen vorlesen)', 'aria-label': 'Lautsprecher', onclick: () => { setSpeaker(!speakerOn()); toast(speakerOn() ? '🔈 Lautsprecher an: Die App liest Fragen vor.' : '🔇 Lautsprecher aus: Die App spricht nicht von selbst.'); render(); } }, speakerOn() ? '🔈' : '🔇'),
     el('button', { class: 'hbtn' + (S.unsaved ? ' dirty' : ''), title: 'Alles speichern', 'aria-label': 'Alles speichern', onclick: quickSave }, '💾'),
     el('button', { class: 'hbtn', title: 'Planstand teilen (ZIP mit allem)', 'aria-label': 'Planstand teilen', onclick: quickShare }, '📤'),
     el('button', { class: 'who', onclick: () => go('ichbin') }, S.me ? S.me.split(' ')[0] : 'Ich bin …'));
@@ -928,7 +970,7 @@ function wizard({ steps, data, onDone, onBack, doneLabel = 'Fertig', titlePrefix
     box.append(
       el('div', { class: 'step' }, `${titlePrefix}Frage ${i + 1} von ${steps.length}`),
       el('div', { class: 'bar' }, el('i', { style: `width:${Math.round(i / steps.length * 100)}%` })),
-      el('div', { class: 'row' }, el('p', { class: 'q', text: st.q }), el('button', { class: 'btn', style: 'flex:0 0 auto;min-height:44px', title: 'Frage vorlesen', 'aria-label': 'Frage vorlesen', onclick: () => Voice.speak(st.q + (st.hint ? '. ' + st.hint : '')) }, '🔊')),
+      el('div', { class: 'row' }, el('p', { class: 'q', text: st.q }), el('button', { class: 'btn', style: 'flex:0 0 auto;min-height:44px', title: 'Frage vorlesen', 'aria-label': 'Frage vorlesen', onclick: () => Voice.speak(st.q + (st.hint ? '. ' + st.hint : ''), true) }, '🔊')),
       st.hint ? el('p', { class: 'muted', text: st.hint }) : null,
       stepInput(st, data, cmd),
       bottomBar(
@@ -1391,10 +1433,11 @@ VIEWS.eintrag = () => {
   const miss = btMissing(E.data);
   const finish = E.mode === 'gefuehrt' ? null : bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'),
     el('button', { class: 'btn primary', onclick: () => go('btfertig') }, miss.length ? `Fertig? (${miss.length} fehlen)` : 'Fertig →'));
-  const main = el('div', { class: 'rg-main stack' }, photoCard(E), tabs, cap, finish);
-  const chg = E.room !== 'allgemein' ? roomMailCard(E.room) : null;
   const hist = E.room !== 'allgemein' ? historyCard(E.room) : null;
-  box.append(el('div', { class: 'roomgrid' }, chg ? el('div', { class: 'rg-chg' }, chg) : null, main, hist ? el('div', { class: 'rg-hist' }, hist) : null));
+  if (hist) hist.classList.add('rg-hist');
+  const main = el('div', { class: 'rg-main stack' }, photoCard(E), hist, tabs, cap, finish);
+  const chg = E.room !== 'allgemein' ? (roomMailCard(E.room) || el('div', { class: 'card small muted rg-none' }, 'Keine Änderungen oder Mails zu diesem Raum.')) : null;
+  box.append(el('div', { class: 'roomgrid' }, chg ? el('div', { class: 'rg-chg' }, chg) : null, main));
   return box;
 };
 const BT_LABEL = { stand: 'Stand', gemacht: 'Was gemacht', beteiligte: 'Wer dabei', zeit: 'Beginn/Ende', probleme: 'Probleme' };
@@ -1855,8 +1898,8 @@ VIEWS.ki = () => {
       el('p', { class: 'small muted' }, 'Der Schlüssel bleibt nur auf diesem Gerät. Er kommt nicht in die Excel und wird nicht weitergegeben.'),
       el('div', { class: 'row' }, el('button', { class: 'btn primary', onclick: () => { all[S.me || '_'] = { provider: prov.value, key: key.value.trim(), model: model.value.trim() }; LS.set('ki', all); toast('Gespeichert: ' + kiLabel()); go('ki'); } }, 'Speichern'),
         el('button', { class: 'btn', onclick: async () => { all[S.me || '_'] = { provider: prov.value, key: key.value.trim(), model: model.value.trim() }; LS.set('ki', all); st.textContent = 'Teste …'; try { const t = await aiText('Antworte nur mit: Bereit.'); st.textContent = '✓ KI antwortet: ' + t.trim().slice(0, 60) + (S.kiModelUsed && prov.value === 'gemini' ? ` (Modell ${S.kiModelUsed})` : ''); } catch (e) { st.textContent = '✕ ' + e.message; } } }, 'Testen')), st));
-  const vl = el('input', { type: 'checkbox', checked: S.settings.vorlesen }); vl.onchange = () => { S.settings.vorlesen = vl.checked; LS.set('settings', S.settings); };
-  box.append(el('div', { class: 'card' }, el('label', { class: 'row', style: 'cursor:pointer' }, vl, el('span', {}, 'Fragen vorlesen'))));
+  const vl = el('input', { type: 'checkbox', checked: speakerOn() }); vl.onchange = () => { setSpeaker(vl.checked); render(); };
+  box.append(el('div', { class: 'card' }, el('label', { class: 'row', style: 'cursor:pointer' }, vl, el('span', {}, 'Fragen vorlesen (Lautsprecher 🔈/🔇 oben, gilt für dich auf diesem Gerät)'))));
   const inp = el('input', { type: 'file', accept: '.xlsx', class: 'hidden', onchange: async e => { const f = e.target.files[0]; if (f) { if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen sind noch nicht als Datei gespeichert. Trotzdem andere Datei öffnen?`)) return; openBook(await f.arrayBuffer(), f.name); } } });
   box.append(el('h2', {}, 'Datei'), inp, EGG_B64 && el('button', { class: 'btn primary block', onclick: async () => { if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen sind noch nicht als Datei gespeichert. Trotzdem neu laden?`)) return; await openProjekt(); } }, '🏨 Projekt komplett laden (alle Räume)'), el('button', { class: 'btn block', onclick: () => inp.click() }, '📂 Andere Excel öffnen'),
     el('button', { class: 'btn block', onclick: () => { LS.set('dayok', ''); LS.set('me', null); S.me = null; go('home'); } }, 'Person und Datum neu wählen'),
@@ -2100,20 +2143,23 @@ VIEWS.bericht = ({ profil, sheet }) => {
   const prot = el('select', {}, myProts.map(p => el('option', { value: p.sheet }, `Protokoll ${p.nr} · ${p.art} · ${serialToDateStr(p.datum)}`))); if (sheet) prot.value = sheet;
   const zeit = chipSelect(['Heute', 'Diese Woche', 'Dieser Monat', 'Alles'], ['Alles'], { multi: false });
   const secs = ['Bautagebuch', 'Fotos', 'Protokolle', 'Bauzeitenplan', 'Anwesenheit'].filter((x, i) => boss || canSee([0, 2, 1, 3, 4][i]));
+  if (boss && S.book.has('Mails')) secs.push('Mails');
+  const art = chipSelect(['Komplett (für uns)', 'Kompakt (zum Verschicken)'], [boss ? 'Komplett (für uns)' : 'Kompakt (zum Verschicken)'], { multi: false });
+  const artW = el('div', {}, el('label', { class: 'f' }, 'Ausgabe'), art, el('div', { class: 'small muted' }, 'Komplett: Fotos in Originalgröße mit Notizen, Mails mit vollem Text und allen Anhängen. Kompakt: kleine Datei, Fotos verkleinert, Mails nur mit Eingang, Zusammenfassung und Links.'));
   const sec = chipSelect(secs, secs, {});
   const persW = el('div', {}, el('label', { class: 'f' }, 'Für wen'), pers), gewW = el('div', {}, el('label', { class: 'f' }, 'Gewerk'), gew), protW = el('div', {}, el('label', { class: 'f' }, 'Protokoll'), prot), zeitW = el('div', {}, el('label', { class: 'f' }, 'Zeitraum'), zeit), secW = el('div', {}, el('label', { class: 'f' }, 'Inhalt'), sec);
   const upd = () => {
     const p = prof.get()[0];
     persW.classList.toggle('hidden', !['Gewerk', 'Kollege'].includes(p)); gewW.classList.toggle('hidden', p !== 'Gewerk'); protW.classList.toggle('hidden', p !== 'Ein Protokoll');
-    zeitW.classList.toggle('hidden', p === 'Ein Protokoll'); secW.classList.toggle('hidden', p === 'Ein Protokoll');
+    zeitW.classList.toggle('hidden', p === 'Ein Protokoll'); secW.classList.toggle('hidden', p === 'Ein Protokoll'); artW.classList.toggle('hidden', p === 'Ein Protokoll');
     const who = p === 'Eigenes' ? me : pers.value; const zz = m.zug.find(x => x.name === who);
     if (zz && (p === 'Kollege' || p === 'Eigenes')) { const f = zz.flags.map(x => /^ja$/i.test(x)); sec.set(secs.filter((s, i) => [f[0], f[2], f[1], f[3], f[4]][i])); } else if (p === 'Komplett (Chef)') sec.set(secs);
   };
   pers.onchange = upd; upd();
-  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), el('label', { class: 'f' }, 'Profil'), prof, persW, gewW, protW, zeitW, secW,
+  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), el('label', { class: 'f' }, 'Profil'), prof, artW, persW, gewW, protW, zeitW, secW,
     el('button', { class: 'btn primary big block', onclick: async () => {
       const p = prof.get()[0];
-      await showReport({ profil: p, person: p === 'Eigenes' ? me : pers.value, gewerk: gew.value, sheet: prot.value, zeit: zeit.get()[0], secs: sec.get() });
+      await showReport({ profil: p, person: p === 'Eigenes' ? me : pers.value, gewerk: gew.value, sheet: prot.value, zeit: zeit.get()[0], secs: sec.get(), kompakt: /Kompakt/.test(art.get()[0]) });
     } }, '🖨 Bericht erstellen'),
     el('p', { class: 'small muted' }, 'Im Bericht: „Drucken / als PDF“ wählen. Auf dem Handy im Druckmenü „Als PDF speichern“.'));
   return box;
@@ -2149,9 +2195,11 @@ function protocolBlock(P, filterPerson) {
 }
 async function showReport(o) {
   const B = S.book, m = S.model; const r = $('#report'); r.textContent = '';
-  const page = el('div', { class: 'page' });
-  const who = o.profil === 'Komplett (Chef)' ? 'Komplett' : o.profil === 'Ein Protokoll' ? 'Protokoll' : `${o.profil}: ${o.profil === 'Gewerk' ? o.gewerk + ' / ' : ''}${o.person}`;
-  page.append(el('div', { class: 'rhead' }, el('div', {}, el('img', { src: LOGO, alt: 'naturbo' })), el('div', { style: 'text-align:right;font-size:9pt' }, `${who}`, el('br'), `erstellt ${fmtDate(new Date())} ${fmtTime(new Date())} von ${S.me || ''}`)),
+  const page = el('div', { class: 'page', id: 'top' });
+  const who = o.profil === 'Komplett (Chef)' ? 'Alle Einträge' : o.profil === 'Ein Protokoll' ? 'Protokoll' : `${o.profil}: ${o.profil === 'Gewerk' ? o.gewerk + ' / ' : ''}${o.person}`;
+  const quer = o.profil !== 'Ein Protokoll'; page.classList.toggle('quer', quer);
+  page.append(el('style', {}, `@page{size:A4 ${quer ? 'landscape' : 'portrait'};margin:10mm}`));
+  page.append(el('div', { class: 'rhead' }, el('div', {}, el('img', { src: LOGO, alt: 'naturbo' })), el('div', { style: 'text-align:right;font-size:9pt' }, `${who}${o.profil !== 'Ein Protokoll' ? ' · ' + (o.kompakt ? 'Kompakt' : 'Komplett') : ''}`, el('br'), `erstellt ${fmtDate(new Date())} ${fmtTime(new Date())} von ${S.me || ''}`)),
     el('h1', {}, o.profil === 'Ein Protokoll' ? 'Besprechungsprotokoll' : 'Bautagebuch – Bericht'),
     el('div', { class: 'kv' }, el('b', {}, 'Projekt'), el('span', { text: [m.projekt.name, m.projekt.nr].filter(Boolean).join(' · ') }), el('b', {}, 'Baustelle'), el('span', { text: m.projekt.adresse || '' }), el('b', {}, 'Bauherr'), el('span', { text: m.projekt.bauherr || '' }), o.profil !== 'Ein Protokoll' ? [el('b', {}, 'Zeitraum'), el('span', { text: o.zeit })] : null));
   const urls = [];
@@ -2159,33 +2207,7 @@ async function showReport(o) {
   else {
     const filt = ['Gewerk', 'Kollege', 'Eigenes'].includes(o.profil) ? o.person : null;
     const secs = new Set(o.secs);
-    if (secs.has('Bautagebuch') || secs.has('Fotos')) {
-      const rows = [];
-      for (let rr = 5; rr <= 504; rr++) {
-        if (!B.str('Bautagebuch', 'A' + rr) && !B.str('Bautagebuch', 'D' + rr)) continue;
-        const d = B.get('Bautagebuch', 'A' + rr); if (!inRange(d, o.zeit)) continue;
-        const e = { d, zeit: B.get('Bautagebuch', 'B' + rr), raum: B.str('Bautagebuch', 'D' + rr), von: B.str('Bautagebuch', 'E' + rr), stand: B.str('Bautagebuch', 'F' + rr), gemacht: B.str('Bautagebuch', 'G' + rr), bet: B.str('Bautagebuch', 'H' + rr), beg: B.get('Bautagebuch', 'I' + rr), end: B.get('Bautagebuch', 'J' + rr), pause: B.get('Bautagebuch', 'K' + rr), prob: B.str('Bautagebuch', 'M' + rr), fotos: B.str('Bautagebuch', 'N' + rr).split(/\n+/).filter(Boolean), sum: B.str('Bautagebuch', 'O' + rr) };
-        if (filt && !(e.von === filt || e.bet.includes(filt))) continue;
-        rows.push(e);
-      }
-      page.append(el('h2', {}, `Bautagebuch (${rows.length} Einträge)`));
-      if (!rows.length) page.append(el('p', {}, 'Keine Einträge im Zeitraum.'));
-      const emb = secs.has('Fotos') ? await B.embeddedPhotos() : new Map(); const missing = [];
-      for (const e of rows) {
-        if (secs.has('Bautagebuch')) page.append(el('div', { class: 'entry' },
-          el('h3', {}, `${serialToDateStr(e.d)} · KW ${typeof e.d === 'number' ? isoWeek(serialDate(e.d)) : ''} · Raum ${e.raum} · ${e.von}`),
-          e.sum ? el('p', { style: 'font-weight:700', text: e.sum }) : null,
-          el('div', { class: 'kv' }, el('b', {}, 'Stand'), el('span', { text: e.stand }), el('b', {}, 'Heute gemacht'), el('span', { text: e.gemacht }), el('b', {}, 'Beteiligt'), el('span', { text: e.bet }), el('b', {}, 'Zeit'), el('span', {}, `${serialToTimeStr(e.beg)}–${serialToTimeStr(e.end)}${e.pause ? ', Pause ' + e.pause + ' min' : ''}${typeof e.beg === 'number' && typeof e.end === 'number' ? ' (' + String(hours(e.beg, e.end, e.pause)).replace('.', ',') + ' h)' : ''}`), el('b', {}, 'Probleme'), el('span', { text: e.prob || '–' }), el('b', {}, 'Fotos'), el('span', { text: e.fotos.length ? e.fotos.length + ' (folgende Seiten)' : '–' }))));
-        if (secs.has('Fotos')) for (const fn of e.fotos) {
-          const p = await IDB.photo(fn); let blob = p && p.blob, note = '';
-          if (!blob && emb.has(fn)) { blob = new Blob([await emb.get(fn).async('uint8array')], { type: 'image/jpeg' }); note = ' · Kopie aus der Excel (Original nicht auf diesem Gerät)'; }
-          if (!blob) { missing.push(fn); continue; }
-          const u = URL.createObjectURL(blob); urls.push(u);
-          page.append(el('figure', { class: 'photo' }, el('img', { src: u, alt: fn }), el('figcaption', {}, `Raum ${e.raum} · ${serialToDateStr(e.d)} · ${fn}${note}`)));
-        }
-      }
-      if (missing.length) page.append(el('div', { class: 'entry noprint' }, el('b', {}, `${missing.length} Foto${missing.length > 1 ? 's fehlen' : ' fehlt'} auf diesem Gerät.`), el('p', { class: 'small' }, 'Unter „Speichern & Teilen → Fotos laden“ die Fotos aus dem Raumordner wählen, dann erscheinen sie hier in Originalgröße.')));
-    }
+    if (secs.has('Bautagebuch') || secs.has('Fotos')) await reportRooms(page, o, filt, secs, urls);
     if (secs.has('Protokolle')) {
       const ps = m.protokolle.filter(p => inRange(p.datum, o.zeit));
       page.append(el('h2', {}, `Protokolle (${ps.length})`));
@@ -2211,11 +2233,112 @@ async function showReport(o) {
       page.append(el('h2', {}, 'Anwesenheit'), tbl(['Name', 'Firma / Position', 'Stunden', 'vor Ort', 'CC', 'Telefon', 'Video', 'zuletzt'], [...agg].map(([n, a]) => [n, personFirmaPos(n), String(Math.round(a.h * 100) / 100).replace('.', ','), a.vor, a.cc, a.tel, a.vid, a.last ? serialToDateStr(a.last) : ''])));
     }
   }
+  if (o.profil !== 'Ein Protokoll' && o.secs.includes('Mails')) await reportMails(page, o, urls);
   page.append(el('div', { class: 'foot' }, 'naturbo Lehm GmbH | Anger 1b | 87657 Görisried | 08302 764400-0 | info@naturbo.de'));
   const close = () => { document.body.classList.remove('printing'); r.textContent = ''; urls.forEach(u => URL.revokeObjectURL(u)); };
-  const fname = `${safeName(m.projekt.name || 'Bautagebuch')}_${o.profil === 'Ein Protokoll' ? safeName(o.sheet) : 'Bericht'}_${isoDate(new Date())}`;
-  r.append(el('div', { class: 'rbar' }, el('button', { class: 'btn', onclick: close }, '← Zurück'), el('button', { class: 'btn primary', onclick: () => { try { window.print(); } catch (e) { toast('Drucken geht hier nicht. Nimm „Als Datei“.'); } } }, '🖨 Drucken / als PDF'), el('button', { class: 'btn', onclick: async () => { saveFile(fname + '.html', async () => new Blob([await reportHtml(page)], { type: 'text/html' })); } }, '💾 Als Datei')), page);
+  const fname = `${safeName(m.projekt.name || 'Bautagebuch')}_${o.profil === 'Ein Protokoll' ? safeName(o.sheet) : (o.kompakt ? 'Bericht_kompakt' : 'Bericht_komplett')}_${isoDate(new Date())}`;
+  r.append(el('div', { class: 'rbar' }, el('button', { class: 'btn', onclick: close }, '← Zurück'), el('button', { class: 'btn primary', onclick: () => { try { window.print(); } catch (e) { toast('Drucken geht hier nicht. Nimm „Als Datei“.'); } } }, '🖨 Drucken / als PDF'), el('button', { class: 'btn', onclick: async () => { saveFile(fname + '.html', async () => new Blob([await reportHtml(page)], { type: 'text/html' })); } }, '💾 Als Datei'), o.attFiles && o.attFiles.length ? el('button', { class: 'btn', onclick: () => saveFile(fname + '_Anhaenge.zip', async () => { const z = new JSZip(); for (const f of o.attFiles) z.file('Mails/' + f.ordner + '/' + f.name, f.blob); return z.generateAsync({ type: 'blob' }); }) }, `📎 Anhänge (${o.attFiles.length}) als ZIP`) : null), page);
   document.body.classList.add('printing'); window.scrollTo(0, 0);
+}
+/* ---------- Bericht: Räume (Übersicht, Details, Fotos mit Notizen) ---------- */
+const fotoZeit = fn => { const m = /_(\d{4})-(\d{2})-(\d{2})_(\d{2})-(\d{2})/.exec(fn); return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]}` : ''; };
+async function shrinkImg(blob, max = 1400) {
+  try { const bm = await createImageBitmap(blob); const k = Math.min(1, max / Math.max(bm.width, bm.height)); if (k === 1 && blob.size < 400000) return blob;
+    const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+    return await new Promise(r => c.toBlob(b => r(b || blob), 'image/jpeg', 0.78)); } catch (e) { return blob; }
+}
+async function reportRooms(page, o, filt, secs, urls) {
+  const B = S.book, m = S.model; const rows = [];
+  for (let rr = 5; rr <= 504; rr++) {
+    if (!B.str('Bautagebuch', 'A' + rr) && !B.str('Bautagebuch', 'D' + rr)) continue;
+    const d = B.get('Bautagebuch', 'A' + rr); if (!inRange(d, o.zeit)) continue;
+    const g = c => B.str('Bautagebuch', c + rr);
+    const e = { d, raum: g('D'), von: g('E'), stand: g('F'), gemacht: g('G'), bet: g('H'), beg: B.get('Bautagebuch', 'I' + rr), end: B.get('Bautagebuch', 'J' + rr), pause: B.get('Bautagebuch', 'K' + rr), prob: g('M'), fotos: g('N').split(/\n+/).filter(Boolean), sum: g('O'),
+      notes: Object.fromEntries(g('Q').split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.*)$/.exec(l)).filter(Boolean).map(x => [x[1], x[2]])) };
+    if (filt && !(e.von === filt || e.bet.includes(filt))) continue;
+    rows.push(e);
+  }
+  const order = m.raeume.map(r => r.nr); const rooms = [...new Set(rows.map(e => e.raum))].sort((a, b) => ((order.indexOf(a) + 1) || 999) - ((order.indexOf(b) + 1) || 999));
+  const mails = o.secs.includes('Mails') ? readMails(B) : [];
+  const zeitStr = e => typeof e.beg === 'number' && typeof e.end === 'number' ? `${serialToTimeStr(e.beg)}–${serialToTimeStr(e.end)} (${String(hours(e.beg, e.end, e.pause)).replace('.', ',')} h)` : '';
+  const isProb = t => t && !/^(keine?|–|-|nein)\b/i.test(t.trim());
+  // 1) Übersicht: je Raum eine Kachel, anklickbar
+  page.append(el('h2', {}, `Räume auf einen Blick (${rooms.length} Räume, ${rows.length} Einträge)`));
+  if (!rows.length) page.append(el('p', {}, 'Keine Einträge im Zeitraum.'));
+  const grid = el('div', { class: 'rgrid' });
+  for (const nr of rooms) {
+    const es = rows.filter(e => e.raum === nr).sort((a, b) => b.d - a.d); const last = es[0]; const r = m.raeume.find(x => x.nr === nr) || {};
+    const nf = es.reduce((n, e) => n + e.fotos.length, 0); const np = es.filter(e => isProb(e.prob)).length;
+    const chg = mails.filter(x => x.aenderung && x.raeume.includes(nr)).length;
+    grid.append(el('a', { class: 'rtile' + (np ? ' prob' : ''), href: '#raum-' + safeName(nr) },
+      el('b', {}, `Raum ${nr}`, r.name ? el('span', { class: 'muted' }, ' · ' + r.name) : null),
+      el('div', { class: 'rmeta' }, `${es.length} Eintr. · ${nf} Fotos · zuletzt ${serialToDateStr(last.d)}`),
+      el('div', { class: 'rstand' }, (last.stand || last.sum || '').slice(0, 140)),
+      el('div', { class: 'rflags' }, np ? el('span', { class: 'flag p' }, `⚠ ${np} Problem${np > 1 ? 'e' : ''}`) : el('span', { class: 'flag ok' }, '✓ keine Probleme'), chg ? el('span', { class: 'flag c' }, `! ${chg} Änderung${chg > 1 ? 'en' : ''}`) : null)));
+  }
+  page.append(grid);
+  // 2) Je Raum: Details, dann Fotos
+  const emb = secs.has('Fotos') ? await B.embeddedPhotos() : new Map(); const missing = [];
+  for (const nr of rooms) {
+    const es = rows.filter(e => e.raum === nr).sort((a, b) => a.d - b.d); const r = m.raeume.find(x => x.nr === nr) || {};
+    const sec = el('section', { class: 'rsec', id: 'raum-' + safeName(nr) });
+    sec.append(el('h2', {}, `Raum ${nr}`, r.name ? ' · ' + r.name : '', el('a', { class: 'up noprint-link', href: '#top' }, '↑ Übersicht')));
+    const rm = mails.filter(x => x.raeume.includes(nr));
+    const left = el('div', {}, secs.has('Bautagebuch') ? tbl(['Datum', 'Wer', 'Stand / heute gemacht', 'Probleme', 'Zeit', 'Fotos'], es.map(e => [
+      `${serialToDateStr(e.d)}\nKW ${typeof e.d === 'number' ? isoWeek(serialDate(e.d)) : ''}`, e.von + (e.bet && e.bet !== e.von ? `\n(${e.bet})` : ''),
+      el('div', {}, e.stand ? el('div', {}, el('b', {}, 'Stand: '), e.stand) : null, e.gemacht ? el('div', {}, el('b', {}, 'Gemacht: '), e.gemacht) : null),
+      isProb(e.prob) ? el('span', { class: 'probtxt', text: e.prob }) : '–', zeitStr(e), String(e.fotos.length || '–')])) : null);
+    const right = rm.length ? el('div', { class: 'rchg' }, el('b', {}, `Änderungen / Mails (${rm.length})`), ...rm.map(x => el('a', { href: '#mail-' + x.row, class: 'rchgi' + (x.aenderung ? ' c' : '') }, el('b', {}, `${x.datum ? fmtDate(x.datum) : ''} · ${x.firma || x.von}`), el('br'), x.betreff))) : null;
+    sec.append(el('div', { class: right ? 'rcols' : '' }, left, right));
+    page.append(sec);
+    if (!secs.has('Fotos')) continue;
+    const figs = el('div', { class: o.kompakt ? 'fgrid' : 'fbig' });
+    for (const e of es) for (const fn of e.fotos) {
+      const p = await IDB.photo(fn); let blob = p && p.blob, copy = false;
+      if (!blob && emb.has(fn)) { blob = new Blob([await emb.get(fn).async('uint8array')], { type: 'image/jpeg' }); copy = true; }
+      if (!blob) { missing.push(fn); continue; }
+      if (o.kompakt) blob = await shrinkImg(blob);
+      const u = URL.createObjectURL(blob); urls.push(u);
+      const note = e.notes[fn];
+      const info = el('div', { class: 'finfo' }, el('b', {}, `Raum ${nr}`), el('div', {}, fotoZeit(fn) || serialToDateStr(e.d), ' · ', e.von),
+        note ? el('div', { class: 'fnote' }, '📝 ', note) : null,
+        !o.kompakt && isProb(e.prob) ? el('div', { class: 'probtxt small' }, el('b', {}, 'Probleme im Eintrag: '), e.prob) : null,
+        el('div', { class: 'fname' }, fn + (copy ? ' · Kopie aus der Excel' : '')));
+      figs.append(el('figure', { class: 'ph' + (note ? ' noted' : '') }, el('img', { src: u, alt: fn }), info));
+    }
+    if (figs.children.length) page.append(figs);
+  }
+  if (missing.length) page.append(el('div', { class: 'entry noprint' }, el('b', {}, `${missing.length} Foto${missing.length > 1 ? 's fehlen' : ' fehlt'} auf diesem Gerät.`), el('p', { class: 'small' }, 'Erst die Fotos aus dem Projektordner oder ZIP laden, dann erscheinen sie hier in Originalgröße.')));
+}
+/* ---------- Bericht: Mails am Ende ---------- */
+async function reportMails(page, o, urls) {
+  let ms = readMails(S.book).filter(x => o.zeit === 'Alles' || (x.datum && inRange(dateSerial(x.datum), o.zeit))).sort((a, b) => (a.datum || 0) - (b.datum || 0));
+  page.append(el('h2', { class: 'brk' }, `Mails und Änderungen (${ms.length})`));
+  if (!ms.length) { page.append(el('p', {}, 'Keine Mails im Zeitraum.')); return; }
+  const roomLinks = x => el('span', {}, x.raeume.map(r => el('a', { href: '#raum-' + safeName(r), class: 'chip' }, r)));
+  const links = x => x.links.length ? el('div', { class: 'small' }, x.links.map(l => el('div', {}, '🔗 ', el('a', { href: l.url, target: '_blank' }, l.name || l.label)))) : null;
+  page.append(tbl(['Eingang', 'Von', 'Betreff / Kurz', 'Räume', 'Anhänge'], ms.map(x => [
+    x.datum ? `${fmtDate(x.datum)}\n${fmtTime(x.datum)}` : '', [x.von, x.firma].filter(Boolean).join('\n'),
+    el('div', {}, el('a', { href: o.kompakt ? (x.mail ? 'mailto:' + x.mail + '?subject=' + encodeURIComponent('AW: ' + x.betreff) : '#') : '#mail-' + x.row, id: o.kompakt ? 'mail-' + x.row : null }, el('b', {}, (x.aenderung ? '! ÄNDERUNG · ' : '') + x.betreff)), x.kurz ? el('div', {}, x.kurz) : null, o.kompakt ? links(x) : null),
+    roomLinks(x), String(x.anh.length || '–')])));
+  if (o.kompakt) return;
+  o.attFiles = [];
+  for (const x of ms) {
+    const blk = el('div', { class: 'mailfull', id: 'mail-' + x.row },
+      el('h3', {}, (x.aenderung ? '! ÄNDERUNG · ' : '') + x.betreff),
+      el('div', { class: 'kv' }, el('b', {}, 'Eingang'), el('span', {}, x.datum ? `${fmtDate(x.datum)} ${fmtTime(x.datum)}` : ''), el('b', {}, 'Von'), el('span', {}, [x.von, x.firma, x.mail].filter(Boolean).join(' · ')), el('b', {}, 'Räume'), roomLinks(x)),
+      x.text ? el('div', { class: 'mtext', text: x.text }) : null, links(x));
+    const imgs = el('div', { class: 'fgrid' }); const files = [];
+    for (const a of x.anh) {
+      const name = a.split('/').pop(); const f = await MailFiles.get(x.ordner, name);
+      if (f) o.attFiles.push(f);
+      if (f && /^image\//.test(f.blob.type)) { const u = URL.createObjectURL(f.blob); urls.push(u); imgs.append(el('figure', { class: 'ph' }, el('img', { src: u, alt: name }), el('div', { class: 'fname' }, name))); }
+      else files.push(el('li', {}, f ? el('a', { href: (() => { const u = URL.createObjectURL(f.blob); urls.push(u); return u; })(), target: '_blank' }, name) : name, f ? '' : ' (nicht auf diesem Gerät)'));
+    }
+    if (files.length) blk.append(el('div', {}, el('b', {}, 'Anhänge'), el('ul', { class: 'small' }, files), el('p', { class: 'small muted' }, `Die Dateien liegen im Ordner Mails/${x.ordner}/ und im Anhänge-ZIP.`)));
+    if (imgs.children.length) blk.append(imgs);
+    page.append(blk);
+  }
 }
 async function reportHtml(page) {
   const clone = page.cloneNode(true);

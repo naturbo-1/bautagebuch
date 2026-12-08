@@ -202,7 +202,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '1.19 (08.12.2026)';
+const APP_VERSION = '1.20 (08.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2611,7 +2611,7 @@ async function odFetch(path, opt = {}) {
 async function odBase() {
   // Ordner: Freigabe-Link (SharePoint/OneDrive) oder Pfad im eigenen OneDrive
   const c = odCfg(); const f = (c.folder || '').trim();
-  const cache = LS.get('od_base', null); if (cache && cache.folder === f) return cache.base;
+  const me = LS.get('od_tok', {})?.user || ''; const cache = LS.get('od_base', null); if (cache && cache.folder === f && cache.user === me && cache.v === 2) return cache.base;
   let base;
   if (/^https?:\/\//i.test(f)) {
     const id = 'u!' + btoa(unescape(encodeURIComponent(f))).replace(/=+$/, '').replace(/\//g, '_').replace(/\+/g, '-');
@@ -2629,7 +2629,7 @@ async function odBase() {
       const t = await odFetch(`${base}?$select=id`); if (!t.ok) throw new Error(`Der Ordner „${f}“ ist geteilt, aber ${who} darf nicht hineinschreiben. Die Person, der er gehört, muss ihn mit „Kann bearbeiten“ freigeben.`);
     } else base = `/drives/${j.parentReference?.driveId || 'me'}/items/${j.id}`.replace('/drives/me/', '/me/drive/');
   }
-  LS.set('od_base', { folder: f, base }); return base;
+  LS.set('od_base', { folder: f, base, user: LS.get('od_tok', {})?.user || '', v: 2 }); return base;
 }
 async function odList(base, rel) {
   // Dateinamen in einem Unterordner (leer, wenn es ihn nicht gibt)
@@ -2644,7 +2644,7 @@ async function odPut(base, rel, blob, replace) {
   if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(rel + ': ' + (j.error?.message || r.status)); }
   return true;
 }
-async function odSave() {
+async function odSave(retry = true) {
   // Excel ersetzen, fehlende Fotos und Mail-Anhänge hochladen
   if (!odReady()) { toast('OneDrive ist noch nicht eingerichtet (KI & Einstellungen → OneDrive).', 6000); return false; }
   if (!(await odAccess())) { await odLogin('save'); return null; }
@@ -2663,7 +2663,12 @@ async function odSave() {
     const cp = (await IDB.photos()).filter(p => p.copy).length;
     toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓${cp ? ` · ${cp} Fotos fehlen noch als Original` : ''}`, 7000);
     return true;
-  } catch (e) { if (e.login) { await odLogin('save'); return null; } toast('OneDrive: ' + e.message, 9000); return false; }
+  } catch (e) {
+    if (e.login) { await odLogin('save'); return null; }
+    // Gemerkter Ordner passt nicht mehr (anderes Konto, Verknüpfung): neu suchen und einmal wiederholen
+    if (retry && /not found|itemNotFound|404/i.test(e.message)) { LS.set('od_base', null); return odSave(false); }
+    toast('OneDrive: ' + e.message + ' (Angemeldet als ' + (LS.get('od_tok', {})?.user || '?') + '. KI & Einstellungen → OneDrive → Abmelden und mit dem Konto anmelden, dem der Ordner gehört.)', 12000); return false;
+  }
 }
 async function odOpenLatest() {
   // Neueste Excel aus dem OneDrive-Ordner öffnen

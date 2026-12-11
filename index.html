@@ -1997,8 +1997,10 @@ function origButton() {
   return el('div', {}, inp, el('button', { class: 'btn primary block', onclick: () => inp.click() }, '🖼 Originalfotos aus Paket (ZIP) laden'));
 }
 /* Paket direkt in einen Ordner schreiben (Chrome/Edge am PC): Excel + Fotos_<Raum>/ + Mails/<Ordner>/ */
+// Windows/OneDrive verträgt keine Zeichen wie : * ? " < > | und keine sehr langen Namen
+function safeSeg(x) { x = String(x).replace(/[<>:"\\|?*\x00-\x1f]+/g, '_').replace(/[. ]+$/, '') || '_'; if (x.length > 90) { const m = /(\.\w{1,5})$/.exec(x); x = x.slice(0, 90 - (m ? m[1].length : 0)) + (m ? m[1] : ''); } return x; }
 async function writePath(dir, path, blob, overwrite) {
-  const parts = path.split('/').filter(Boolean); let d = dir;
+  const parts = path.split('/').filter(Boolean).map(safeSeg); let d = dir;
   for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, { create: true });
   const name = parts.pop();
   if (!overwrite) { try { await d.getFileHandle(name); return false; } catch (e) { } }
@@ -2082,23 +2084,35 @@ async function saveToFolder(choose) {
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); } }
   catch (e) { if (e.name === 'AbortError') return null; toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome öffnen. Ich speichere als ZIP.', 7000); return false; }
   // Hat inzwischen jemand anderes in den Ordner gespeichert? Dann zuerst dessen Stand übernehmen, nichts überschreiben.
-  const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); await mergeFolderFile(dir, nw.file); }
+  const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); try { await mergeFolderFile(dir, nw.file); } catch (e) { console.warn(e); } }
   toast('Speichere in „' + dir.name + '“ …', 4000);
-  await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
+  const prevStamp = lastSavedText();
+  try { await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true); }
+  catch (e) {
+    if (S.book.has('Projekt')) S.book.set('Projekt', 'C19', prevStamp || null); // „zuletzt gespeichert“ nur nach Erfolg
+    if (e.name === 'NotFoundError' || e.name === 'NotAllowedError' || e.name === 'InvalidStateError') {
+      await IDB.del('saveDir'); LS.set('saveDirName', '');
+      toast(`Der gemerkte Ordner „${dir.name}“ ist nicht mehr erreichbar (verschoben, umbenannt oder OneDrive synchronisiert gerade). Bitte noch einmal 💾 drücken und den Ordner 00_Bautagebuch neu wählen.`, 12000);
+      return null;
+    }
+    throw e;
+  }
   try { LS.set('syncMtime', (await (await dir.getFileHandle(S.book.name)).getFile()).lastModified); } catch (e) { }
   const used = usedPhotoNames();
-  const ps = (await IDB.photos()).filter(p => !p.copy && (!p.exported || used.has(p.name))); let nf = 0;
-  for (const p of ps) if (await writePath(dir, `${p.folder}/${p.name}`, p.blob, false)) nf++;
+  const ps = (await IDB.photos()).filter(p => !p.copy && (!p.exported || used.has(p.name))); let nf = 0; const bad = [];
+  for (const p of ps) { try { if (await writePath(dir, `${p.folder}/${p.name}`, p.blob, false)) nf++; } catch (e) { bad.push(p.name); } }
   // verschobene/entfernte Fotos im Ordner aufräumen
   const tr = LS.get('trash', []) || []; const left = [];
   for (const rel of tr) { try { const parts = rel.split('/'); let d = dir; for (const x of parts.slice(0, -1)) d = await d.getDirectoryHandle(x); await d.removeEntry(parts.pop()); } catch (e) { if (e.name !== 'NotFoundError') left.push(rel); } }
   LS.set('trash', left);
   const mf = await MailFiles.all(); let nm = 0;
-  for (const f of mf) if (await writePath(dir, `${f.ordner}/${f.name}`, f.blob, false)) nm++;
-  ps.mailFiles = mf; await markExported(ps);
+  const okMf = [];
+  for (const f of mf) { try { if (await writePath(dir, `${f.ordner}/${f.name}`, f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(f.name); } }
+  const badSet = new Set(bad); const okPs = ps.filter(p => !badSet.has(p.name)); okPs.mailFiles = okMf; await markExported(okPs);
   LS.set('saveDirName', dir.name);
   const cp = (await IDB.photos()).filter(p => p.copy).length;
-  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''} ✓`, 6000);
+  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''} ✓${bad.length ? ` · ${bad.length} Datei${bad.length > 1 ? 'en' : ''} ging${bad.length > 1 ? 'en' : ''} nicht (Name zu lang oder Ordner gesperrt): ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ' …' : ''}` : ''}`, bad.length ? 12000 : 6000);
+  if (bad.length) console.warn('Nicht geschrieben:', bad);
   return true;
 }
 VIEWS.export = () => {

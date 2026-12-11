@@ -1127,6 +1127,8 @@ VIEWS.home = () => {
   if (S.unsaved > 0) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `${S.unsaved} Änderung${S.unsaved > 1 ? 'en' : ''} noch nicht als Datei gespeichert.`), el('button', { class: 'btn primary', style: 'flex:0 0 auto', onclick: () => go('export') }, 'Speichern')));
   if (S.prot && S.prot.offen) box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Protokoll ${S.prot.nr} läuft noch.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('prot') }, 'Weiter')));
   if (S.entry && S.entry.room) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Eintrag Raum ${S.entry.room} ist noch offen.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('eintrag') }, 'Weiter')));
+  for (const d of (LS.get('drafts', []) || []).filter(d => (d.by || S.me) === S.me)) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Angefangen: Raum ${d.room} · ${fmtDate(new Date(d.start))} ${fmtTime(new Date(d.start))}${btMissing(d.data || {}).length ? ` · ${btMissing(d.data || {}).length} Angaben fehlen` : ''}`),
+    el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => { parkEntry(); const ds = LS.get('drafts', []).filter(x => x.start !== d.start); LS.set('drafts', ds); S.entry = d; LS.set('entry', d); go('eintrag'); } }, 'Weiter')));
   const fri = S.date.getDay() === 5;
   box.append(el('div', { class: 'grid' },
     el('button', { class: 'tile main', style: 'grid-column:1/-1;min-height:120px', onclick: () => go('raum') }, el('b', { style: 'font-size:1.35rem' }, '📒 Bautagebuch'), el('span', {}, 'Raum antippen, Foto, sprechen')),
@@ -1236,9 +1238,14 @@ function addPerson(p) {
 }
 
 /* ---------- Bautagebuch ---------- */
+/* Angefangene Einträge gehen nie verloren: beim Raumwechsel wird der offene Eintrag geparkt (LS drafts) */
+function entryHasContent(E) { if (!E || !E.room) return false; const d = E.data || {}; return (E.fotos || []).length > 0 || Object.entries(d).some(([k, v]) => k !== 'beteiligte' && k !== 'zeit' && v && String(typeof v === 'object' ? JSON.stringify(v) : v).replace(/[{}\[\]"]/g, '').trim()) || !!E.summary; }
+function parkEntry() { const E = S.entry; if (!entryHasContent(E)) return; const ds = (LS.get('drafts', []) || []).filter(d => d.start !== E.start); ds.unshift(E); LS.set('drafts', ds.slice(0, 30)); S.entry = null; LS.set('entry', null); }
 VIEWS.raum = () => {
   const box = el('div', { class: 'stack' });
-  const pick = nr => { S.entry = { room: nr, start: Date.now(), fotos: [], data: { beteiligte: [S.me] } }; LS.set('entry', S.entry); go('eintrag'); };
+  const pick = nr => { parkEntry(); const ds = LS.get('drafts', []) || []; const i = ds.findIndex(d => d.room === nr && (d.by || S.me) === S.me);
+    if (i >= 0) { S.entry = ds.splice(i, 1)[0]; LS.set('drafts', ds); toast(`Angefangener Eintrag Raum ${nr} wieder offen.`); } else S.entry = { room: nr, start: Date.now(), by: S.me, fotos: [], data: { beteiligte: [S.me] } };
+    LS.set('entry', S.entry); go('eintrag'); };
   box.append(backBtn(), el('h1', {}, 'Welcher Raum?'));
   const res = el('p', { class: 'small muted' });
   const say = el('button', { class: 'btn big block hi', onclick: () => {
@@ -1516,7 +1523,7 @@ VIEWS.btfertig = () => {
   const ta = el('textarea', { rows: 6 }); ta.value = sum; ta.addEventListener('input', () => { E.summary = ta.value; E.summaryEdited = true; LS.set('entry', E); });
   box.append(el('h1', {}, 'Zusammenfassung'), el('div', { class: 'card summary', style: 'font-size:1.05rem' }, sum));
   const jump = k => { E.jump = k; if (E.mode === 'frei') E.mode = allowedModes().includes('einzeln') ? 'einzeln' : 'gefuehrt'; LS.set('entry', E); go('eintrag'); };
-  if (miss.length) box.append(el('div', { class: 'alert warn' }, el('b', {}, 'Noch nicht vollständig, so kann der Eintrag nicht abgeschlossen werden. Es fehlt: '), el('div', {}, miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => jump(k) }, BT_LABEL[k] + ' →')))));
+  if (miss.length) box.append(el('div', { class: 'alert warn' }, el('b', {}, 'Noch nicht vollständig, darum noch nicht in der Excel. Der Eintrag bleibt als „angefangen“ auf diesem Gerät erhalten und steht auf der Startseite. Es fehlt: '), el('div', {}, miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => jump(k) }, BT_LABEL[k] + ' →')))));
   else box.append(el('div', { class: 'alert ok' }, '✓ Alles da.'));
   box.append(el('details', {}, el('summary', {}, 'Zusammenfassung ändern'), ta));
   if (kiReady() && !E.kiSummary) box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; e.target.textContent = 'KI formuliert …'; try { const t = await aiText(`Formuliere aus diesen Angaben eine sachliche Bautagebuch-Zusammenfassung in 2-3 Sätzen auf Deutsch, ohne Erfindungen:\n${btSummary(E)}`); E.summary = t.trim(); E.kiSummary = E.summary; LS.set('entry', E); go('btfertig'); } catch (err) { toast('KI nicht erreichbar: ' + err.message, 5000); e.target.disabled = false; e.target.textContent = '✨ Von KI formulieren lassen'; } } }, '✨ Von KI formulieren lassen'));

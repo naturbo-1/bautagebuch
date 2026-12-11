@@ -2,6 +2,11 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1.3 (11.12.2026)
+- Wochenbericht: neuer Teil **„Offene Punkte / Probleme je Raum“**. Für jeden Raum der Woche stehen dort alle Probleme und Mängel aus dem Bautagebuch, auch die aus der Bestandsaufnahme von Lukas (13.11.), dazu die Notizen zu den Fotos. Er lässt sich ein- und ausschalten.
+- Reine Foto-Einträge zeigen „Fotodokumentation (n Fotos)“ statt eines automatischen Satzes. Der Satz nannte nach dem Verschieben den alten Raum, z. B. „Raum 1_815“ bei 817.
+- Wird ein Eintrag in einen anderen Raum verschoben, passt die Zusammenfassung jetzt den Raum an.
+
 ## 3.1.2 (11.12.2026)
 - Wochenbericht jetzt auch unter „PDF / Bericht“: großer Knopf oben und als Vorlage.
 - Wochenbericht zeigt zu jedem Eintrag den Text: Stand und Gemacht, sonst die Zusammenfassung (auch Einträge, die von Hand in der Excel stehen), dazu die Foto-Notizen. Unvollständige Einträge sind mit „(noch nicht vollständig)“ markiert.

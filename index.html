@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.2 (11.12.2026)';
+const APP_VERSION = '3.1.3 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1771,7 +1771,7 @@ async function editEntry(row) {
     el('b', {}, `Eintrag ändern · Raum ${B.str('Bautagebuch', 'D' + row)}`), el('label', { class: 'f' }, 'Stand / Text'), f, el('label', { class: 'f' }, 'Probleme / Mängel'), m,
     el('div', { class: 'row', style: 'flex-wrap:wrap' },
       el('button', { class: 'btn primary', onclick: async () => { B.set('Bautagebuch', 'F' + row, f.value.trim()); B.set('Bautagebuch', 'M' + row, m.value.trim()); B.set('Bautagebuch', 'O' + row, [f.value.trim(), m.value.trim() && 'Probleme: ' + m.value.trim()].filter(Boolean).join(' ')); close(); await commit('Geändert ✓'); render(); autoSave(); } }, 'Speichern'),
-      el('button', { class: 'btn', onclick: () => { close(); roomPicker('Ganzen Eintrag in welchen Raum?', async nr => { B.set('Bautagebuch', 'D' + row, nr); for (const n of B.str('Bautagebuch', 'N' + row).split(/\n+/).filter(Boolean)) { /* Fotos bleiben unter ihrem Namen */ } await commit(`Eintrag nach Raum ${nr} verschoben ✓`); render(); autoSave(); }); } }, '🚚 Ganzen Eintrag verschieben'),
+      el('button', { class: 'btn', onclick: () => { close(); roomPicker('Ganzen Eintrag in welchen Raum?', async nr => { const oldNr = B.str('Bautagebuch', 'D' + row); B.set('Bautagebuch', 'D' + row, nr); B.set('Bautagebuch', 'O' + row, B.str('Bautagebuch', 'O' + row).split('Raum ' + oldNr).join('Raum ' + nr)); for (const n of B.str('Bautagebuch', 'N' + row).split(/\n+/).filter(Boolean)) { /* Fotos bleiben unter ihrem Namen */ } await commit(`Eintrag nach Raum ${nr} verschoben ✓`); render(); autoSave(); }); } }, '🚚 Ganzen Eintrag verschieben'),
       el('button', { class: 'btn warn', onclick: async () => { if (!confirmBox('Diesen Eintrag ganz löschen?')) return; for (const c of 'ABCDEFGHIJKLMNO') B.set('Bautagebuch', c + row, null); close(); await commit('Eintrag gelöscht'); render(); autoSave(); } }, '🗑 Löschen'),
       el('button', { class: 'back', onclick: close }, 'Abbrechen'))));
   document.body.append(ov);
@@ -4145,7 +4145,8 @@ async function buildWeekPdf(D, o) {
     for (const d of days) { const es = D.entries.filter(e => sameDay(e.d, d)); if (!es.length) continue;
       body.push([{ content: `${WTAG[d.getDay()]}, ${fmtDate(d)}`, colSpan: nc, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }]);
       for (const e of es) {
-        const sumT = (e.sum || '').replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '').trim();
+        let sumT = (e.sum || '').replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '').trim();
+        if (/^Raum \S+, \d\d\.\d\d\.\d{4}\.\s*(Beteiligt:[^.]*\.)?\s*(\d+ Fotos?\.)?\s*$/.test(sumT)) sumT = e.fotos.length ? `Fotodokumentation (${e.fotos.length} Foto${e.fotos.length > 1 ? "s" : ""})` : ''; // automatischer Satz ohne Inhalt (nannte nach Verschieben den alten Raum)
         const fn = String(e.notes || '').split(/\n+/).map(l => l.replace(/^.+?\.\w{3,4}:\s*/, '').trim()).filter(Boolean);
         const txt = [e.stand && `Stand: ${e.stand}`, e.gemacht && e.gemacht !== e.stand && `Gemacht: ${e.gemacht}`, !e.stand && !e.gemacht && sumT, fn.length && `Zu den Fotos: ${fn.join(' · ')}`].filter(Boolean).join('\n')
           || (e.fotos.length ? `${e.fotos.length} Foto${e.fotos.length > 1 ? 's' : ''} ohne Text` : '–');
@@ -4154,6 +4155,21 @@ async function buildWeekPdf(D, o) {
       } }
     const cs = { 0: { cellWidth: 20, fontStyle: 'bold' }, 1: { cellWidth: 14 } }; const pi = o.az ? 5 : 4; cs[pi] = { cellWidth: 62, textColor: [140, 30, 30] }; cs[pi + 1] = { cellWidth: 13, halign: 'center' }; cs[pi + 2] = { cellWidth: 26 }; cs[3] = { cellWidth: 38 }; if (o.az) cs[4] = { cellWidth: 24 };
     doc.autoTable({ ...tableBase, startY: y, head: [hd], body, columnStyles: cs }); after();
+  }
+
+  // Offene Punkte je Raum: alle Probleme/Mängel und Foto-Notizen aus dem Bautagebuch (auch frühere, z. B. Bestandsaufnahme), Räume dieser Woche
+  if (o.punkte !== false) {
+    const B = S.book; const rooms = [...new Set(D.entries.map(e => e.raum))]; const body = [];
+    for (const nr of rooms) { const items = []; const seen = new Set();
+      for (let r = 504; r >= 5; r--) { if (B.str('Bautagebuch', 'D' + r) !== nr) continue; const a = B.get('Bautagebuch', 'A' + r); const dt = typeof a === 'number' ? fmtDate(serialDate(a)) : '';
+        const add = (t, art) => { t = String(t || '').trim(); if (!t || noProb(t)) return; const k = t.replace(/\s+/g, ' ').toLowerCase(); if (seen.has(k)) return; seen.add(k); items.push([dt, art, t]); };
+        add(B.str('Bautagebuch', 'M' + r), 'Problem / Mangel');
+        for (const l of B.str('Bautagebuch', 'Q' + r).split(/\n+/)) add(l.replace(/^.+?\.\w{3,4}:\s*/, ''), 'Notiz zum Foto'); }
+      if (!items.length) continue;
+      body.push([{ content: `Raum ${nr}`, colSpan: 3, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }]);
+      for (const [dt, art, t] of items) body.push([dt, art, pdfT(t)]); }
+    if (body.length) { h2('Offene Punkte / Probleme je Raum (aus dem Bautagebuch)', 40);
+      doc.autoTable({ ...tableBase, startY: y, head: [['Erfasst am', 'Art', 'Punkt']], body, columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 32 }, 2: { textColor: [120, 25, 25] } } }); after(); }
   }
 
   // Arbeitszeiten
@@ -4280,7 +4296,7 @@ VIEWS.woche = ({ wk } = {}) => {
   const weeks = wbWeeks(); const pref = LS.get('wbPrefs', {}) || {};
   const now = new Date(); const def = weeks.find(w => w.n && w.mon <= now) || weeks[0];
   const sel = wk ? weeks.find(w => `${w.y}-${w.kw}` === wk) || def : def;
-  const o = { az: pref.az !== false, lief: pref.lief !== false, fotos: !!pref.fotos, mails: !!pref.mails, guOn: pref.guOn !== false, bhOn: !!pref.bhOn,
+  const o = { punkte: pref.punkte !== false, az: pref.az !== false, lief: pref.lief !== false, fotos: !!pref.fotos, mails: !!pref.mails, guOn: pref.guOn !== false, bhOn: !!pref.bhOn,
     sigNaturbo: pref.sigNaturbo || P.leitung || S.me || '', guFirma: pref.guFirma || guGuess().firma, sigGU: pref.sigGU || guGuess().name, sigBH: pref.sigBH || P.ansprech || '', bem: '' };
   const keep = () => { const { bem, ...rest } = o; LS.set('wbPrefs', rest); };
   box.append(backBtn(), el('h1', {}, '📄 Wochenbericht'), el('p', { class: 'muted', style: 'margin-top:-6px' }, 'Bautagebuch einer Woche zum Einreichen beim Bauherrn / GU: als PDF zum Mailen und zum Ausdrucken, mit Unterschriftsfeldern. Jeder Bericht wird gespeichert.'));
@@ -4288,7 +4304,7 @@ VIEWS.woche = ({ wk } = {}) => {
   const D = wbData(sel.y, sel.kw, o);
   const info = el('p', { class: 'small' }, `${D.entries.length} Einträge in ${new Set(D.entries.map(e => e.raum)).size} Räumen · ${D.az.length} Arbeitszeiten · ${D.lief.length} Anlieferungen`);
   const tog = (k, label) => el('button', { class: 'chip' + (o[k] ? ' on' : ''), onclick: e => { o[k] = !o[k]; e.target.classList.toggle('on', o[k]); keep(); } }, label);
-  box.append(info, el('label', { class: 'f' }, 'Was soll rein?'), el('div', { class: 'chips' }, tog('az', '⏱ Arbeitszeiten'), tog('lief', '🚚 Anlieferungen'), tog('fotos', '🖼 Fotos (Originale)'), tog('mails', '✉️ Hinweise aus Mails')));
+  box.append(info, el('label', { class: 'f' }, 'Was soll rein?'), el('div', { class: 'chips' }, tog('az', '⏱ Arbeitszeiten'), tog('lief', '🚚 Anlieferungen'), tog('fotos', '🖼 Fotos (Originale)'), tog('punkte', '⚠️ Offene Punkte je Raum'), tog('mails', '✉️ Hinweise aus Mails')));
   const inp = (k, ph) => { const x = el('input', { type: 'text', value: o[k], placeholder: ph }); x.addEventListener('input', () => { o[k] = x.value; keep(); }); return x; };
   box.append(el('div', { class: 'card stack' }, el('b', {}, 'Unterschriften'),
     el('label', { class: 'f' }, `Auftragnehmer (${WB_FIRMA})`), inp('sigNaturbo', 'Name'),

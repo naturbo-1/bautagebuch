@@ -2,6 +2,9 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.0.3 (11.12.2026)
+- Fehler behoben: Beim 💾 wurde jedes Mal alles neu sortiert, wenn auch nur eine Datei nicht ging. Jetzt wird jede Datei einmal abgelegt, danach speichert 💾 nur Neues (meist nur die Excel).
+
 ## 3.0.2 (11.12.2026)
 - Speichern läuft nie zweimal gleichzeitig (💾 doppelt gedrückt oder Auto-Speichern).
 - Klarere Anzeige beim Sortieren: „Datei 120 von 508“. Gezählt werden Dateien (Anhänge und Original-Mails, je eine Kopie nach Firma und nach Art), nicht Mails.

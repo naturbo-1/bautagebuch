@@ -303,7 +303,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.0.2 (11.12.2026)';
+const APP_VERSION = '3.0.3 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2228,9 +2228,9 @@ async function saveToFolderRun(choose) {
   const relayout = (LS.get('mailLayout', 1) || 1) < 2;
   if (relayout) { for (const f of mf) f.sorted = false; for (const k of ['Mails_nach_Firma', 'Anhaenge_sortiert']) { try { await dir.removeEntry(k, { recursive: true }); } catch (e) { } } }
   for (const f of mf) { try { if (await writePath(dir, diskRel(f), f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(diskFile(f.name)); } }
-  if (relayout && okMf.length === mf.length) { try { const md = await dir.getDirectoryHandle('Mails'); const keep = new Set(mf.map(f => diskMailDir(f.ordner).slice(6)));
-      const olds = new Set(mf.map(f => safeSeg(String(f.ordner).split('/').pop())));
-      for (const o of olds) if (!keep.has(o)) { try { await md.removeEntry(o, { recursive: true }); } catch (e) { } } } catch (e) { }
+  if (relayout) { // alte lange Ordner nur dort löschen, wo alle Dateien der Mail neu geschrieben sind. Nur EINMAL (auch wenn einzelne Dateien nicht gingen).
+    try { const md = await dir.getDirectoryHandle('Mails'); const okSet = new Set(okMf); const byO = {}; for (const f of mf) (byO[f.ordner] = byO[f.ordner] || []).push(f);
+      for (const [o, fs] of Object.entries(byO)) { const old = safeSeg(String(o).split('/').pop()); if (old === diskMailDir(o).slice(6) || !fs.every(f => okSet.has(f))) continue; try { await md.removeEntry(old, { recursive: true }); } catch (e) { } } } catch (e) { }
     LS.set('mailLayout', 2); }
   // zusätzlich sortiert ablegen: Mails_nach_Firma/<Firma>/… und Anhaenge_sortiert/<Art>/…
   const sj = await sortedJobs(okMf); const sBad = new Set(); let ns = 0;
@@ -2238,7 +2238,8 @@ async function saveToFolderRun(choose) {
   let ji = 0;
   for (const j of sj) { ji++; if (sj.length > 20 && (ji === 1 || ji % 25 === 0)) toast(`Sortiere Mail-Anhänge in die Ordner: Datei ${ji} von ${sj.length} (keine doppelten Mails, nur Kopien je Firma und Art)`, 8000);
     try { if (await writePath(dir, j.rel, j.blob, false)) ns++; } catch (e) { sBad.add(j.f); bad.push(j.rel.split('/').pop()); } }
-  for (const f of okMf) if (!sBad.has(f) && sj.some(j => j.f === f)) f.sorted = true;
+  // einmal versucht = erledigt (sonst sortiert jedes 💾 alles wieder). Was nicht ging, liegt trotzdem in Mails/.
+  const tried = new Set(sj.map(j => j.f)); for (const f of okMf) if (tried.has(f)) f.sorted = true;
   const badSet = new Set(bad); const okPs = ps.filter(p => !badSet.has(p.name)); okPs.mailFiles = okMf; await markExported(okPs);
   LS.set('saveDirName', dir.name);
   const cp = (await IDB.photos()).filter(p => p.copy).length;

@@ -266,23 +266,22 @@ button[disabled]{opacity:.55;cursor:not-allowed}
 #report .fgrid,#report .fbig{break-before:avoid}
 
 /* Mail-Verlauf: wer schreibt wem */
-.tl{display:flex;flex-direction:column;border:1px solid var(--line,#e4d6c6);border-radius:12px;overflow:hidden;background:#fff}
-.tl-row{display:grid;grid-template-columns:86px minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:center;padding:6px 10px;border:0;border-top:1px solid #f1e8de;background:none;text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:44px}
-.tl-row:hover{background:rgba(255,176,192,.15)}
-.tl-head{position:sticky;top:64px;background:#fffbf9;z-index:2;cursor:default;min-height:64px;align-items:end}
-.tl-d{font-size:.8rem;color:var(--muted,#7a6a64);white-space:nowrap}
-.tl-s{font-size:.9rem;overflow:hidden}
-.tl-lanes{position:relative;height:26px}
-.tl-head .tl-lanes{height:60px}
-.tl-lab{position:absolute;bottom:0;transform:translateX(-10%) rotate(-35deg);transform-origin:left bottom;font-size:.72rem;font-weight:700;white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis}
-.tl-grid{position:absolute;top:0;bottom:0;width:1px;background:#efe4d8}
-.tl-bar{position:absolute;top:12px;height:3px;background:#C0A57F;border-radius:2px}
-.tl-bar.c{background:#d0627a}
-.tl-from,.tl-to{position:absolute;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%}
-.tl-from{background:#541F11}
-.tl-to{background:#fff;border:3px solid #FFB0C0}
-.tl-kw{padding:4px 10px;background:#f6efe7;font-weight:700;font-size:.8rem;color:#541F11}
-@media (max-width:700px){.tl-row{grid-template-columns:52px minmax(0,1fr)}.tl-row .tl-s{grid-column:1 / -1}.tl-head .tl-s{display:none}}
+.mgraph{width:100%;height:auto;max-height:460px;display:block;overflow:visible}
+.mgraph .glab{font-size:13px;font-weight:700;fill:#541F11;paint-order:stroke;stroke:#fffbf9;stroke-width:5px;stroke-linejoin:round}
+.mgraph .gcnt{font-size:12px;font-weight:700;fill:#fff}
+.mgraph .gnum{font-size:11px;paint-order:stroke;font-weight:700;fill:#541F11}
+.pchip{--c:#541F11;display:inline-block;border:0;border-radius:999px;padding:3px 10px;margin:2px;background:var(--c);color:#fff;font:inherit;font-size:.8rem;font-weight:700;cursor:pointer;white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.pchip.on{outline:3px solid #FFB0C0;outline-offset:1px}
+.mlist{display:flex;flex-direction:column;border:1px solid #e4d6c6;border-radius:12px;overflow:hidden;background:#fff}
+.mkw{padding:5px 12px;background:#f6efe7;font-weight:700;font-size:.85rem;color:#541F11}
+.mitem{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(0,1.4fr);gap:12px;align-items:center;padding:9px 12px;border-top:1px solid #f1e8de;cursor:pointer}
+.mitem:hover{background:rgba(255,176,192,.12)}
+.mitem.mchg{border-left:5px solid #FFB0C0}
+.mdate{font-size:.85rem;font-weight:700;line-height:1.25}
+.mflow{display:flex;flex-wrap:wrap;align-items:center;gap:2px}
+.marrow{font-weight:700;color:#C0A57F;margin:0 2px}
+.mtxt{min-width:0}
+@media (max-width:760px){.mitem{grid-template-columns:56px minmax(0,1fr)}.mitem .mtxt{grid-column:2}.mgraph .glab{font-size:15px}}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -1127,6 +1126,8 @@ VIEWS.home = () => {
   if (S.unsaved > 0) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `${S.unsaved} Änderung${S.unsaved > 1 ? 'en' : ''} noch nicht als Datei gespeichert.`), el('button', { class: 'btn primary', style: 'flex:0 0 auto', onclick: () => go('export') }, 'Speichern')));
   if (S.prot && S.prot.offen) box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Protokoll ${S.prot.nr} läuft noch.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('prot') }, 'Weiter')));
   if (S.entry && S.entry.room) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Eintrag Raum ${S.entry.room} ist noch offen.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('eintrag') }, 'Weiter')));
+  if (S.book) for (let r = 5; r <= 504; r++) { const st = S.book.str('Bautagebuch', 'R' + r); if (!/^unvollst/i.test(st)) continue; const by = S.book.str('Bautagebuch', 'E' + r); if (by !== S.me) continue;
+    box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Raum ${S.book.str('Bautagebuch', 'D' + r)} · ${serialToDateStr(S.book.get('Bautagebuch', 'A' + r))}: ${st}`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => resumeRow(r) }, 'Weiter ausfüllen'))); }
   for (const d of (LS.get('drafts', []) || []).filter(d => (d.by || S.me) === S.me)) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Angefangen: Raum ${d.room} · ${fmtDate(new Date(d.start))} ${fmtTime(new Date(d.start))}${btMissing(d.data || {}).length ? ` · ${btMissing(d.data || {}).length} Angaben fehlen` : ''}`),
     el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => { parkEntry(); const ds = LS.get('drafts', []).filter(x => x.start !== d.start); LS.set('drafts', ds); S.entry = d; LS.set('entry', d); go('eintrag'); } }, 'Weiter')));
   const fri = S.date.getDay() === 5;
@@ -1281,7 +1282,7 @@ function roomHistory(nr) {
     if (B.str('Bautagebuch', 'D' + r) !== nr) continue;
     const by = B.str('Bautagebuch', 'E' + r);
     if (!isBoss() && by && by !== S.me) continue;
-    out.push({ row: r, datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), notes: Object.fromEntries(B.str('Bautagebuch', 'Q' + r).split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
+    out.push({ row: r, status: B.str('Bautagebuch', 'R' + r), datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), notes: Object.fromEntries(B.str('Bautagebuch', 'Q' + r).split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
   }
   return out.reverse();
 }
@@ -1350,7 +1351,8 @@ function historyCard(nr) {
         th.after(infoTip(`${miss} Foto${miss > 1 ? 's' : ''} fehlen hier`, el('div', {}, 'Diese Fotos sind noch nicht auf diesem Gerät. Sie liegen im Projektordner (Fotos_…) oder im ZIP vom Handy.'),
           window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
           zi, el('button', { class: 'btn block', onclick: () => zi.click() }, '🗜 Aus ZIP laden'))); } })();
-    box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by, (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'margin-left:8px;padding:2px 8px', onclick: () => editEntry(e.row) }, '✏️ Ändern') : null), e.stand ? el('p', {}, e.stand) : null,
+    box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by, (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'margin-left:8px;padding:2px 8px', onclick: () => editEntry(e.row) }, '✏️ Ändern') : null),
+      /^unvollst/i.test(e.status || '') ? el('div', { class: 'alert warn row', style: 'padding:6px 10px' }, el('span', { class: 'small' }, '⚠ ' + e.status), (isBoss() || e.by === S.me) ? el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => resumeRow(e.row) }, 'Weiter ausfüllen') : null) : null, e.stand ? el('p', {}, e.stand) : null,
       e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null, th));
   }
   return box;
@@ -1523,33 +1525,48 @@ VIEWS.btfertig = () => {
   const ta = el('textarea', { rows: 6 }); ta.value = sum; ta.addEventListener('input', () => { E.summary = ta.value; E.summaryEdited = true; LS.set('entry', E); });
   box.append(el('h1', {}, 'Zusammenfassung'), el('div', { class: 'card summary', style: 'font-size:1.05rem' }, sum));
   const jump = k => { E.jump = k; if (E.mode === 'frei') E.mode = allowedModes().includes('einzeln') ? 'einzeln' : 'gefuehrt'; LS.set('entry', E); go('eintrag'); };
-  if (miss.length) box.append(el('div', { class: 'alert warn' }, el('b', {}, 'Noch nicht vollständig, darum noch nicht in der Excel. Der Eintrag bleibt als „angefangen“ auf diesem Gerät erhalten und steht auf der Startseite. Es fehlt: '), el('div', {}, miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => jump(k) }, BT_LABEL[k] + ' →')))));
+  if (miss.length) box.append(el('div', { class: 'alert warn' }, el('b', {}, 'Noch nicht vollständig. Du kannst trotzdem speichern: Er kommt mit „unvollständig“ in die Excel und gilt erst als abgeschlossen, wenn alles drin ist. Es fehlt: '), el('div', {}, miss.map(k => el('button', { class: 'chip', style: 'margin:4px', onclick: () => jump(k) }, BT_LABEL[k] + ' →')))));
   else box.append(el('div', { class: 'alert ok' }, '✓ Alles da.'));
   box.append(el('details', {}, el('summary', {}, 'Zusammenfassung ändern'), ta));
   if (kiReady() && !E.kiSummary) box.append(el('button', { class: 'btn block', onclick: async e => { e.target.disabled = true; e.target.textContent = 'KI formuliert …'; try { const t = await aiText(`Formuliere aus diesen Angaben eine sachliche Bautagebuch-Zusammenfassung in 2-3 Sätzen auf Deutsch, ohne Erfindungen:\n${btSummary(E)}`); E.summary = t.trim(); E.kiSummary = E.summary; LS.set('entry', E); go('btfertig'); } catch (err) { toast('KI nicht erreichbar: ' + err.message, 5000); e.target.disabled = false; e.target.textContent = '✨ Von KI formulieren lassen'; } } }, '✨ Von KI formulieren lassen'));
   box.append(el('button', { class: 'btn block', onclick: () => go('eintrag') }, '← Angaben bearbeiten'));
   Voice.speak('Zusammenfassung. ' + sum + (miss.length ? ' Es fehlt noch: ' + miss.map(k => BT_LABEL[k]).join(', ') : ''));
-  box.append(bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'), el('button', { class: 'btn primary', disabled: miss.length ? true : null, title: miss.length ? 'Erst alles ausfüllen' : '', onclick: () => { if (btMissing(E.data).length) { toast('Erst alles ausfüllen.'); return; } saveBT(E); } }, miss.length ? `🔒 ${miss.length} fehlen` : 'Speichern ✓')));
+  box.append(bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'), miss.length ? el('button', { class: 'btn primary', onclick: () => saveBT(E, true) }, `💾 Unvollständig speichern (${miss.length} fehlen)`) : el('button', { class: 'btn primary', onclick: () => saveBT(E) }, 'Speichern ✓ abgeschlossen')));
   return box;
 };
-async function saveBT(E) {
-  if (btMissing(E.data).length) { toast('Erst alles ausfüllen.'); return; }
+async function saveBT(E, partial) {
+  const miss = btMissing(E.data);
+  if (miss.length && !partial) { toast('Erst alles ausfüllen oder „Unvollständig speichern“.'); return; }
   const B = S.book; const d = E.data, z = d.zeit || {};
-  const r = B.nextFree('Bautagebuch', 'A', 5, 504); if (!r) { toast('Bautagebuch ist voll (500 Zeilen). Bitte neue Datei anlegen.', 6000); return; }
+  const r = E.row || B.nextFree('Bautagebuch', 'A', 5, 504); if (!r) { toast('Bautagebuch ist voll (500 Zeilen). Bitte neue Datei anlegen.', 6000); return; }
   const now = nowOnDate();
   const beg = parseTimeStr(z.beginn), end = parseTimeStr(z.ende), pause = +z.pause || 0;
   const bet = (d.beteiligte || []).filter(Boolean);
-  B.setRow('Bautagebuch', r, { A: dateSerial(S.date), B: timeSerial(now.getHours(), now.getMinutes()), D: E.room === 'allgemein' ? 'allgemein' : E.room, E: S.me, F: d.stand || '', G: d.gemacht || '', H: bet.join(', '), I: beg, J: end, K: pause, M: d.probleme || '', N: E.fotos.join('\n'), O: E.summary || btSummary(E), Q: E.fotos.filter(n => (E.notes || {})[n]).map(n => `${n}: ${E.notes[n]}`).join('\n') || null });
+  const status = miss.length ? 'unvollständig: fehlt ' + miss.map(k => BT_LABEL[k]).join(', ') : 'abgeschlossen';
+  const sum = E.summary || btSummary(E);
+  B.setRow('Bautagebuch', r, { A: E.row ? B.get('Bautagebuch', 'A' + r) : dateSerial(S.date), B: E.row ? B.get('Bautagebuch', 'B' + r) : timeSerial(now.getHours(), now.getMinutes()), D: E.room === 'allgemein' ? 'allgemein' : E.room, E: E.row ? (B.str('Bautagebuch', 'E' + r) || S.me) : S.me, F: d.stand || '', G: d.gemacht || '', H: bet.join(', '), I: beg, J: end, K: pause, M: d.probleme || '', N: E.fotos.join('\n'),
+    O: miss.length ? `⚠ UNVOLLSTÄNDIG (fehlt: ${miss.map(k => BT_LABEL[k]).join(', ')}). ${sum}` : sum, Q: E.fotos.filter(n => (E.notes || {})[n]).map(n => `${n}: ${E.notes[n]}`).join('\n') || null, R: status });
   if (!B.str('Bautagebuch', 'Q4')) B.set('Bautagebuch', 'Q4', 'Foto-Notizen');
-  for (const n of bet) {
+  if (!B.str('Bautagebuch', 'R4')) B.set('Bautagebuch', 'R4', 'Status');
+  // Anwesenheit nur einmal und nur mit vollständiger Zeit
+  if (beg != null && end != null && !E.anwDone) for (const n of bet) {
     const a = B.nextFree('Anwesenheit', 'A', 5, 1004); if (!a) break;
-    B.setRow('Anwesenheit', a, { A: dateSerial(S.date), E: n, H: 'Bautagebuch', I: E.room === 'allgemein' ? 'Baustelle' : 'Raum ' + E.room, J: 'vor Ort', K: beg, L: end, M: pause, P: S.me, Q: dtSerial(new Date()) });
+    B.setRow('Anwesenheit', a, { A: E.row ? B.get('Bautagebuch', 'A' + r) : dateSerial(S.date), E: n, H: 'Bautagebuch', I: E.room === 'allgemein' ? 'Baustelle' : 'Raum ' + E.room, J: 'vor Ort', K: beg, L: end, M: pause, P: S.me, Q: dtSerial(new Date()) });
   }
-  await commit('Gespeichert ✓', `Eintrag Raum ${E.room} · ${S.me || ''}`);
+  await commit(miss.length ? 'Gespeichert (unvollständig) ✓' : 'Gespeichert ✓', `Eintrag Raum ${E.room} · ${S.me || ''}${miss.length ? ' (unvollständig)' : ''}`);
   S.entry = null; LS.set('entry', null);
   Voice.speak('Gespeichert.');
   go('home');
   autoSave();
+}
+/* Unvollständigen Eintrag aus der Excel wieder öffnen und fertig machen */
+function resumeRow(row) {
+  const B = S.book; const g = c => B.str('Bautagebuch', c + row); const t = c => { const v = B.get('Bautagebuch', c + row); return typeof v === 'number' ? serialToTimeStr(v) : (v || ''); };
+  parkEntry();
+  S.entry = { row, room: g('D'), start: Date.now(), by: g('E') || S.me, fotos: g('N').split(/\n+/).map(x => x.trim()).filter(Boolean), anwDone: !!(t('I') && t('J')),
+    notes: Object.fromEntries(g('Q').split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])),
+    data: { stand: g('F'), gemacht: g('G'), beteiligte: g('H').split(/,\s*/).filter(Boolean), zeit: { beginn: t('I'), ende: t('J'), pause: +B.get('Bautagebuch', 'K' + row) || 0 }, probleme: g('M') } };
+  LS.set('entry', S.entry); go('eintrag');
 }
 let _cfm = null;
 function confirmBox(msg) {
@@ -2993,7 +3010,7 @@ function mailDetail(m) {
   if (isBoss() || m.by === S.me) box.append(el('button', { class: 'back', onclick: async () => { if (!confirmBox('Mail aus der Liste entfernen?')) return; for (const c of MAIL_COLS) B.set('Mails', c[0] + m.row, null); await MailFiles.del(m.ordner); await commit('Mail entfernt'); go('mails'); } }, 'Mail entfernen'));
   return box;
 }
-VIEWS.mails = ({ open, von, tab } = {}) => {
+VIEWS.mails = ({ open, von, tab, firm } = {}) => {
   const box = el('div', { class: 'stack wide' }); const all = readMails(S.book);
   const inp = el('input', { type: 'file', multiple: true, accept: '.msg,.eml,application/vnd.ms-outlook,message/rfc822', class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; toast('Mails werden gelesen …', 4000); const r = await attachMailFiles(fs); if (r.n === 1) go('mails', { open: r.lastRow }); else go('mails'); } });
   box.append(el('div', { class: 'row' }, backBtn(), el('span')), el('h1', {}, '✉️ Mails'), inp,
@@ -3011,7 +3028,7 @@ VIEWS.mails = ({ open, von, tab } = {}) => {
   box.append(el('div', { class: 'chips' }, el('span', { class: 'small muted' }, 'Absender: '), el('button', { class: 'chip' + (!von ? ' on' : ''), onclick: () => go('mails', { tab }) }, 'alle'),
     Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('button', { class: 'chip' + (von === k ? ' on' : ''), onclick: () => go('mails', { tab, von: k }) }, `${k} (${n})`))));
   let list = all.filter(m => !von || (m.firma || m.von) === von); if (t === 'chg') list = list.filter(m => m.aenderung);
-  if (t === 'verlauf') { box.append(mailTimeline(list, von, tab)); return box; }
+  if (t === 'verlauf') { box.append(mailTimeline(all, von, tab, firm)); return box; }
   if (t === 'pdf') {
     const rows = []; for (const m of list) { for (const n of m.anh.filter(n => /\.pdf$/i.test(n))) rows.push({ m, n }); const have = new Set(m.anh.map(n => n.split('/').pop())); for (const l of m.links.filter(l => /\.pdf$/i.test(l.name) && !have.has(l.name))) rows.push({ m, n: l.name, url: l.url }); }
     box.append(el('div', { class: 'list' }, rows.map(({ m, n, url }) => el('button', { class: 'mailrow', onclick: () => url ? window.open(url, '_blank', 'noopener') : openMailFile(m.ordner, n) }, el('div', { class: 'subj' }, (url ? '🔗 ' : '📄 ') + n.split('/').pop().split('#').pop() + (url ? ' (Link im Portal)' : '')), el('div', { class: 'small muted' }, `${m.datum ? fmtDate(m.datum) : ''} · ${m.firma || m.von} · ${m.betreff}`), el('div', { class: 'small' }, mailBadge(m))))));
@@ -3034,7 +3051,7 @@ function roomMailCard(nr) {
       !m.anh.length && m.links.length ? el('button', { class: 'btn block', onclick: () => go('mails', { open: m.row }) }, '🔗 Pläne im Portal: herunterladen und hinzufügen') : null)));
 }
 
-/* ---------- Verlauf: chronologisch, grafisch wer wem schreibt ---------- */
+/* ---------- Verlauf: wer schreibt wem (Bild) + Postfach nach KW ---------- */
 function partyOf(name) {
   const n = String(name || '').trim(); if (!n) return '';
   const p = senderPerson(/@/.test(n) ? n : '', n) || S.model.personen.find(x => norm(x.name) && norm(n).includes(norm(x.name)));
@@ -3042,32 +3059,65 @@ function partyOf(name) {
   if (/@/.test(n)) { const dom = (n.split('@')[1] || '').split('.').slice(-2, -1)[0] || n; return cap(dom); }
   return n;
 }
-function mailTimeline(list, von, tab) {
-  const ms = [...list].sort((a, b) => (a.datum || 0) - (b.datum || 0));
-  const cnt = {}; const add = k => { if (k) cnt[k] = (cnt[k] || 0) + 1; };
-  for (const m of ms) { add(m.firma || partyOf(m.von)); for (const r of [...m.an, ...m.cc]) add(partyOf(r)); }
-  let lanes = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-  const MAX = window.innerWidth >= 1000 ? 9 : 5; const other = lanes.length > MAX; if (other) lanes = [...lanes.slice(0, MAX - 1), 'Andere'];
-  const lane = k => { const i = lanes.indexOf(k); return i >= 0 ? i : (other ? lanes.length - 1 : -1); };
-  const pct = i => ((i + 0.5) / lanes.length * 100).toFixed(2) + '%';
+const PARTY_COLORS = ['#541F11', '#2f6f6a', '#4a5fa8', '#b0496a', '#8a6d1d', '#6b4f8a', '#3d7a3a', '#a14a1f', '#5d6b73', '#9a7b4f', '#1f5f8b', '#7a2e4a'];
+function mailTimeline(list, von, tab, firm) {
   const box = el('div', { class: 'stack' });
-  box.append(el('p', { class: 'small muted', style: 'margin:0' }, '● Absender (braun) → ○ Empfänger (rosa). Älteste oben, neueste unten. Antippen öffnet die Mail. Ohne Empfänger-Angabe: Mail noch einmal hineinziehen, dann ergänzt die App An/CC.'));
-  const head = el('div', { class: 'tl-row tl-head' }, el('div', { class: 'tl-d' }, ''), el('div', { class: 'tl-lanes' }, lanes.map((l, i) => el('span', { class: 'tl-lab', style: `left:${pct(i)}` }, l))), el('div', { class: 'tl-s' }, 'Betreff'));
-  const rows = el('div', { class: 'tl' }, head);
-  let kw = null;
-  for (const m of ms) {
-    const k = m.datum ? `KW ${isoWeek(m.datum)} · ${m.datum.getFullYear()}` : 'ohne Datum';
-    if (k !== kw) { kw = k; rows.append(el('div', { class: 'tl-kw' }, k)); }
-    const s = lane(m.firma || partyOf(m.von)); const rs = [...new Set([...m.an, ...m.cc].map(r => lane(partyOf(r))).filter(i => i >= 0 && i !== s))];
-    const all = [s, ...rs].filter(i => i >= 0); const lo = Math.min(...all), hi = Math.max(...all);
-    const ln = el('div', { class: 'tl-lanes' }, lanes.map((_, i) => el('i', { class: 'tl-grid', style: `left:${pct(i)}` })),
-      all.length > 1 ? el('i', { class: 'tl-bar' + (m.aenderung ? ' c' : ''), style: `left:${pct(lo)};right:${(100 - parseFloat(pct(hi))).toFixed(2)}%` }) : null,
-      ...rs.map(i => el('i', { class: 'tl-to', style: `left:${pct(i)}` })), s >= 0 ? el('i', { class: 'tl-from', style: `left:${pct(s)}` }) : null);
-    rows.append(el('button', { class: 'tl-row', onclick: () => go('mails', { open: m.row, von }) },
-      el('div', { class: 'tl-d' }, m.datum ? `${fmtDate(m.datum).slice(0, 6)} ${fmtTime(m.datum)}` : ''), ln,
-      el('div', { class: 'tl-s' }, m.aenderung ? el('span', { class: 'chg' }, '! ') : null, el('b', {}, m.betreff || '(ohne Betreff)'), el('br'), el('span', { class: 'small muted' }, [m.von, m.raeume.length ? 'Raum ' + m.raeume.join(', ') : '', m.thema && !/^KI /.test(m.thema) ? m.thema : ''].filter(Boolean).join(' · ')))));
+  const ms = [...list].sort((a, b) => (b.datum || 0) - (a.datum || 0)); // neueste oben, wie im Postfach
+  const fromOf = m => m.firma || partyOf(m.von) || m.von;
+  const toOf = m => [...new Set([...m.an, ...m.cc].map(partyOf).filter(Boolean))].filter(x => x !== fromOf(m));
+  // Firmen zählen
+  const cnt = {}; for (const m of ms) for (const f of [fromOf(m), ...toOf(m)]) if (f) cnt[f] = (cnt[f] || 0) + 1;
+  const ranked = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(x => x[0]);
+  const MAXN = 10; const main = ranked.slice(0, MAXN); const grp = f => main.includes(f) ? f : 'Andere';
+  const nodes = [...main, ...(ranked.length > MAXN ? ['Andere'] : [])];
+  const color = f => f === 'Andere' ? '#a99a90' : PARTY_COLORS[main.indexOf(f) % PARTY_COLORS.length];
+  const chip = (f, small) => el('button', { class: 'pchip' + (firm === f ? ' on' : ''), style: `--c:${color(grp(f))}`, title: 'Nur Mails mit ' + f, onclick: e => { e.stopPropagation(); go('mails', { tab: 'verlauf', firm: firm === f ? null : f }); } }, f);
+  // Verbindungen
+  const edges = {}; const nodeN = {};
+  for (const m of ms) { const a = grp(fromOf(m)); nodeN[a] = (nodeN[a] || 0) + 1; for (const t of toOf(m)) { const b = grp(t); if (b === a) continue; const k = [a, b].sort().join('|'); edges[k] = (edges[k] || 0) + 1; nodeN[b] = (nodeN[b] || 0) + 0; } }
+  // Bild: Firmen im Kreis, Linien dicker je mehr Mails
+  const W = 900, H = 470, cx = W / 2, cy = H / 2 + 8, R = 170;
+  // größte Firma (meist wir selbst) in die Mitte, die anderen im Kreis drumherum
+  const pos = {}; const hub = nodes[0]; const ring = nodes.slice(1); pos[hub] = [cx, cy];
+  ring.forEach((f, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / ring.length; pos[f] = [cx + R * 1.75 * Math.cos(a), cy + R * 1.08 * Math.sin(a)]; });
+  const maxE = Math.max(1, ...Object.values(edges)); const maxN = Math.max(1, ...Object.values(cnt));
+  const NS_ = 'http://www.w3.org/2000/svg'; const sv = (t, a, ...k) => { const e = document.createElementNS(NS_, t); for (const [x, y] of Object.entries(a || {})) e.setAttribute(x, y); for (const c of k) e.append(c); return e; };
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, class: 'mgraph', role: 'img' });
+  for (const [k, n] of Object.entries(edges).sort((a, b) => a[1] - b[1])) {
+    const [a, b] = k.split('|'); if (!pos[a] || !pos[b]) continue; const on = !firm || grp(firm) === a || grp(firm) === b;
+    const ln = sv('line', { x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], stroke: on ? '#C0A57F' : '#eee3d8', 'stroke-width': (1.5 + 12 * n / maxE).toFixed(1), 'stroke-linecap': 'round' }, sv('title', {}, `${a} ↔ ${b}: ${n} Mail${n > 1 ? 's' : ''}`));
+    svg.append(ln);
+    if (on && n / maxE > 0.15) { const mx = (pos[a][0] + pos[b][0]) / 2, my = (pos[a][1] + pos[b][1]) / 2; svg.append(sv('circle', { cx: mx, cy: my, r: 11, fill: '#fffbf9', stroke: '#C0A57F' }), sv('text', { x: mx, y: my + 4, 'text-anchor': 'middle', class: 'gnum' }, String(n))); }
   }
-  box.append(rows); return box;
+  for (const f of nodes) {
+    const [x, y] = pos[f]; const n = f === 'Andere' ? ranked.slice(MAXN).reduce((s, k) => s + cnt[k], 0) : cnt[f]; const r = 12 + 20 * Math.sqrt(n / maxN);
+    const dim = firm && grp(firm) !== f; const g = sv('g', { class: 'gnode', style: `opacity:${dim ? 0.35 : 1};cursor:${f === 'Andere' ? 'default' : 'pointer'}` });
+    g.append(sv('circle', { cx: x, cy: y, r, fill: color(f), stroke: '#fff', 'stroke-width': 3 }), sv('text', { x, y: y + 4, 'text-anchor': 'middle', class: 'gcnt' }, String(n)),
+      (() => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1; const hubN = f === hub; const lx = hubN ? x : x + dx / d * (r + 8), ly = hubN ? y + r + 16 : y + dy / d * (r + 8) + 4 + (Math.abs(dx) < 40 ? (dy < 0 ? -6 : 10) : 0);
+        return sv('text', { x: lx, y: ly, 'text-anchor': hubN || Math.abs(dx) < 40 ? 'middle' : dx > 0 ? 'start' : 'end', class: 'glab' }, f.length > 28 ? f.slice(0, 27) + '…' : f); })(), sv('title', {}, `${f}: ${n} Mails, antippen zum Filtern`));
+    if (f !== 'Andere') g.addEventListener('click', () => go('mails', { tab: 'verlauf', firm: firm === f ? null : f }));
+    svg.append(g);
+  }
+  box.append(el('div', { class: 'card' }, el('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:6px' }, el('b', {}, 'Wer schreibt mit wem'), el('span', { class: 'small muted' }, 'Kreis = Firma (Zahl = Mails). Linie = Mails zwischen beiden, je dicker desto mehr. Antippen filtert.')), svg));
+  // Postfach-Liste
+  const shown = firm ? ms.filter(m => fromOf(m) === firm || toOf(m).includes(firm)) : ms;
+  box.append(el('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:6px' }, el('h2', { style: 'margin:0' }, firm ? `Mails mit ${firm} (${shown.length})` : `Alle Mails (${shown.length}), neueste oben`),
+    firm ? el('button', { class: 'back', onclick: () => go('mails', { tab: 'verlauf' }) }, '✕ Filter aus') : null));
+  const lst = el('div', { class: 'mlist' }); let kw = null;
+  for (const m of shown) {
+    const k = m.datum ? `KW ${isoWeek(m.datum)} · ${m.datum.getFullYear()}` : 'ohne Datum';
+    if (k !== kw) { kw = k; lst.append(el('div', { class: 'mkw' }, k)); }
+    const to = toOf(m);
+    lst.append(el('div', { class: 'mitem' + (m.aenderung ? ' mchg' : ''), role: 'button', tabindex: 0, onclick: () => go('mails', { open: m.row }) },
+      el('div', { class: 'mdate' }, m.datum ? `${WTAG[m.datum.getDay()].slice(0, 2)} ${fmtDate(m.datum).slice(0, 6)}` : '', el('br'), el('span', { class: 'muted' }, m.datum ? fmtTime(m.datum) : '')),
+      el('div', { class: 'mflow' }, chip(fromOf(m)), el('span', { class: 'marrow' }, '→'), to.length ? to.slice(0, 4).map(t => chip(t)) : el('span', { class: 'small muted' }, 'Empfänger unbekannt'), to.length > 4 ? el('span', { class: 'small muted' }, ` +${to.length - 4}`) : null),
+      el('div', { class: 'mtxt' }, el('div', {}, m.aenderung ? el('span', { class: 'chg' }, '! ÄNDERUNG ') : null, el('b', {}, m.betreff || '(ohne Betreff)')),
+        m.kurz ? el('div', { class: 'small' }, m.kurz) : null,
+        el('div', { class: 'small muted' }, [m.von, m.raeume.length ? 'Raum ' + m.raeume.join(', ') : '', m.thema ? m.thema.replace(/\s*·?\s*KI geprüft.*$/, '') : '', m.anh.length ? `📎 ${m.anh.length}` : ''].filter(Boolean).join(' · ')))));
+  }
+  box.append(lst);
+  if (!ms.some(m => m.an.length || m.cc.length)) box.prepend(infoTip('Empfänger fehlen noch', el('div', {}, 'Die Mails wurden vor dem Update ohne An/CC eingelesen. Alle Mails noch einmal ins Fenster ziehen: Die App ergänzt nur die Empfänger, es wird nichts doppelt.')));
+  return box;
 }
 /* ---------- KI liest alle Mails: Zusammenfassung, Räume, Änderung, Thema ---------- */
 function kiAllButton(all) {

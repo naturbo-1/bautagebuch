@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.1 (11.12.2026)';
+const APP_VERSION = '3.1.2 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2716,7 +2716,7 @@ VIEWS.bericht = ({ profil, sheet }) => {
   const est = () => { const o = opts(); if (prof.get()[0] === 'Ein Protokoll') { estP.textContent = ''; return; } estP.textContent = `Geschätzt: ca. ${estimatePages(o, prof.get()[0], prof.get()[0] === 'Eigenes' ? me : pers.value)} Seiten ${o.format} quer`; };
   const lab = t => el('label', { class: 'f' }, t);
   const selW = el('div', { class: 'stack' },
-    lab('Vorlage'), el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, el('button', { class: 'btn', onclick: () => preset('Kompakt') }, 'Kompakt (kurz, zum Verschicken)'), boss ? el('button', { class: 'btn', onclick: () => preset('Komplett') }, 'Komplett (für uns)') : null),
+    lab('Vorlage'), el('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, el('button', { class: 'btn primary', onclick: () => go('woche') }, '📄 Wochenbericht (zum Einreichen, mit Text + Unterschrift)'), el('button', { class: 'btn', onclick: () => preset('Kompakt') }, 'Kompakt (kurz, zum Verschicken)'), boss ? el('button', { class: 'btn', onclick: () => preset('Komplett') }, 'Komplett (für uns)') : null),
     lab('Papier'), fmt, lab('Inhalt'), parts,
     lab('Fotos'), fotos, el('div', { class: 'small muted' }, 'Raster: viele Fotos pro Seite, verkleinert. Groß: jedes Foto eine Seite, in Originalgröße, mit Notiz und Problemen.'),
     hasMails ? lab('Mails') : null, hasMails ? mails : null,
@@ -2730,7 +2730,7 @@ VIEWS.bericht = ({ profil, sheet }) => {
     est();
   };
   pers.onchange = upd; upd();
-  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), el('button', { class: 'btn block', onclick: () => go('woche') }, '📄 Wochenbericht zum Einreichen (mit Unterschriften)'), lab('Für wen ist der Bericht?'), prof, persW, gewW, protW, zeitW, selW,
+  box.append(backBtn(), el('h1', {}, 'PDF / Bericht'), el('button', { class: 'btn primary big block', onclick: () => go('woche') }, '📄 Wochenbericht zum Einreichen (Text je Raum, Arbeitszeiten, Unterschriften)'), lab('Für wen ist der Bericht?'), prof, persW, gewW, protW, zeitW, selW,
     el('button', { class: 'btn primary big block', onclick: async () => {
       const p = prof.get()[0]; const o = opts();
       if (p !== 'Ein Protokoll') LS.set('reportPrefs', { ...o, allRooms: roomNrs });
@@ -4145,9 +4145,12 @@ async function buildWeekPdf(D, o) {
     for (const d of days) { const es = D.entries.filter(e => sameDay(e.d, d)); if (!es.length) continue;
       body.push([{ content: `${WTAG[d.getDay()]}, ${fmtDate(d)}`, colSpan: nc, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }]);
       for (const e of es) {
-        const txt = [e.stand && `Stand: ${e.stand}`, e.gemacht && e.gemacht !== e.stand && `Gemacht: ${e.gemacht}`].filter(Boolean).join('\n') || (e.sum || '').replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '');
+        const sumT = (e.sum || '').replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '').trim();
+        const fn = String(e.notes || '').split(/\n+/).map(l => l.replace(/^.+?\.\w{3,4}:\s*/, '').trim()).filter(Boolean);
+        const txt = [e.stand && `Stand: ${e.stand}`, e.gemacht && e.gemacht !== e.stand && `Gemacht: ${e.gemacht}`, !e.stand && !e.gemacht && sumT, fn.length && `Zu den Fotos: ${fn.join(' · ')}`].filter(Boolean).join('\n')
+          || (e.fotos.length ? `${e.fotos.length} Foto${e.fotos.length > 1 ? 's' : ''} ohne Text` : '–');
         const zeit = typeof e.beg === 'number' && typeof e.end === 'number' ? `${wbH(e.beg)}–${wbH(e.end)}${e.pause ? `\nPause ${e.pause} min` : ''}\n${hFmt(hours(e.beg, e.end, e.pause))} h` : '–';
-        body.push([pdfT(e.raum), e.zeit || '', pdfT(txt) + (/^aus mail/i.test(e.status) ? '\n(Hinweis aus Mail)' : ''), pdfT(e.bet), ...(o.az ? [zeit] : []), noProb(e.prob) ? { content: '–', styles: { textColor: [120, 110, 105] } } : pdfT(e.prob), e.fotos.length || '–', pdfT(e.von)]);
+        body.push([pdfT(e.raum), e.zeit || '', pdfT(txt) + (/^aus mail/i.test(e.status) ? '\n(Hinweis aus Mail)' : /^unvollst/i.test(e.status) ? '\n(noch nicht vollständig)' : ''), pdfT(e.bet), ...(o.az ? [zeit] : []), noProb(e.prob) ? { content: '–', styles: { textColor: [120, 110, 105] } } : pdfT(e.prob), e.fotos.length || '–', pdfT(e.von)]);
       } }
     const cs = { 0: { cellWidth: 20, fontStyle: 'bold' }, 1: { cellWidth: 14 } }; const pi = o.az ? 5 : 4; cs[pi] = { cellWidth: 62, textColor: [140, 30, 30] }; cs[pi + 1] = { cellWidth: 13, halign: 'center' }; cs[pi + 2] = { cellWidth: 26 }; cs[3] = { cellWidth: 38 }; if (o.az) cs[4] = { cellWidth: 24 };
     doc.autoTable({ ...tableBase, startY: y, head: [hd], body, columnStyles: cs }); after();

@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1.2 (11.12.2026)
+- Wochenbericht jetzt auch unter „PDF / Bericht“: großer Knopf oben und als Vorlage.
+- Wochenbericht zeigt zu jedem Eintrag den Text: Stand und Gemacht, sonst die Zusammenfassung (auch Einträge, die von Hand in der Excel stehen), dazu die Foto-Notizen. Unvollständige Einträge sind mit „(noch nicht vollständig)“ markiert.
+
 ## 3.1.1 (11.12.2026)
 - Fehler behoben: Nach dem Neuladen speicherte 💾 manchmal still als ZIP in Downloads, weil der Browser die Ordnerfreigabe neu wollte.
   Jetzt fragt die App: „Ordner 00_Bautagebuch wieder freigeben?“ Ein Klick, dann geht es wieder direkt in den Ordner. ZIP nur noch, wenn man es ausdrücklich wählt.

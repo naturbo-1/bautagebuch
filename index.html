@@ -282,6 +282,8 @@ button[disabled]{opacity:.55;cursor:not-allowed}
 .marrow{font-weight:700;color:#C0A57F;margin:0 2px}
 .mtxt{min-width:0}
 @media (max-width:760px){.mitem{grid-template-columns:56px minmax(0,1fr)}.mitem .mtxt{grid-column:2}.mgraph .glab{font-size:15px}}
+
+.openmark{color:var(--muted,#7a6a64);font-weight:400}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -1126,10 +1128,6 @@ VIEWS.home = () => {
   if (S.unsaved > 0) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `${S.unsaved} Änderung${S.unsaved > 1 ? 'en' : ''} noch nicht als Datei gespeichert.`), el('button', { class: 'btn primary', style: 'flex:0 0 auto', onclick: () => go('export') }, 'Speichern')));
   if (S.prot && S.prot.offen) box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Protokoll ${S.prot.nr} läuft noch.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('prot') }, 'Weiter')));
   if (S.entry && S.entry.room) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Eintrag Raum ${S.entry.room} ist noch offen.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('eintrag') }, 'Weiter')));
-  if (S.book) for (let r = 5; r <= 504; r++) { const st = S.book.str('Bautagebuch', 'R' + r); if (!/^unvollst/i.test(st)) continue; const by = S.book.str('Bautagebuch', 'E' + r); if (by !== S.me) continue;
-    box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Raum ${S.book.str('Bautagebuch', 'D' + r)} · ${serialToDateStr(S.book.get('Bautagebuch', 'A' + r))}: ${st}`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => resumeRow(r) }, 'Weiter ausfüllen'))); }
-  for (const d of (LS.get('drafts', []) || []).filter(d => (d.by || S.me) === S.me)) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Angefangen: Raum ${d.room} · ${fmtDate(new Date(d.start))} ${fmtTime(new Date(d.start))}${btMissing(d.data || {}).length ? ` · ${btMissing(d.data || {}).length} Angaben fehlen` : ''}`),
-    el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => { parkEntry(); const ds = LS.get('drafts', []).filter(x => x.start !== d.start); LS.set('drafts', ds); S.entry = d; LS.set('entry', d); go('eintrag'); } }, 'Weiter')));
   const fri = S.date.getDay() === 5;
   box.append(el('div', { class: 'grid' },
     el('button', { class: 'tile main', style: 'grid-column:1/-1;min-height:120px', onclick: () => go('raum') }, el('b', { style: 'font-size:1.35rem' }, '📒 Bautagebuch'), el('span', {}, 'Raum antippen, Foto, sprechen')),
@@ -1258,7 +1256,8 @@ VIEWS.raum = () => {
   const mails = readMails(S.book);
   box.append(el('div', { class: 'rooms' }, S.model.raeume.map(r => { const h = roomHistory(r.nr); const nf = h.reduce((a, x) => a + x.fotos.length, 0);
     const chg = mails.filter(m => m.aenderung && m.raeume.includes(r.nr)).length;
-    return el('button', { class: 'room' + (chg ? ' haschg' : ''), onclick: () => pick(r.nr) }, el('b', {}, r.nr), el('span', {}, [r.name, r.geschoss, r.haus].filter(Boolean).join(' · ')), h.length ? el('span', { class: 'cnt' }, `${h.length} Eintr. · 📷 ${nf}`) : null, chg ? el('span', { class: 'chg' }, '! ÄNDERUNG') : null); })));
+    const open = h.filter(x => /^unvollst/i.test(x.status || '')).length + ((LS.get('drafts', []) || []).some(d => d.room === r.nr && (d.by || S.me) === S.me) ? 1 : 0);
+    return el('button', { class: 'room' + (chg ? ' haschg' : ''), onclick: () => pick(r.nr) }, el('b', {}, r.nr, open ? el('span', { class: 'openmark', title: 'Unvollständiger Eintrag' }, ' ✎') : null), el('span', {}, [r.name, r.geschoss, r.haus].filter(Boolean).join(' · ')), h.length ? el('span', { class: 'cnt' }, `${h.length} Eintr. · 📷 ${nf}`) : null, chg ? el('span', { class: 'chg' }, '! ÄNDERUNG') : null); })));
   box.append(el('button', { class: 'btn block', onclick: () => pick('allgemein') }, 'Ohne Raum (allgemein, ganze Baustelle)'));
   box.append(el('details', {}, el('summary', {}, '＋ Neuen Raum anlegen'), roomForm(r => pick(r.nr))));
   return box;
@@ -1352,7 +1351,7 @@ function historyCard(nr) {
           window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
           zi, el('button', { class: 'btn block', onclick: () => zi.click() }, '🗜 Aus ZIP laden'))); } })();
     box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by, (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'margin-left:8px;padding:2px 8px', onclick: () => editEntry(e.row) }, '✏️ Ändern') : null),
-      /^unvollst/i.test(e.status || '') ? el('div', { class: 'alert warn row', style: 'padding:6px 10px' }, el('span', { class: 'small' }, '⚠ ' + e.status), (isBoss() || e.by === S.me) ? el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => resumeRow(e.row) }, 'Weiter ausfüllen') : null) : null, e.stand ? el('p', {}, e.stand) : null,
+      /^unvollst/i.test(e.status || '') ? el('div', { class: 'row small muted', style: 'gap:8px;flex-wrap:wrap' }, el('span', {}, '✎ ' + e.status), (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'padding:2px 8px', onclick: () => resumeRow(e.row) }, 'Weiter ausfüllen') : null) : null, e.stand ? el('p', {}, e.stand) : null,
       e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null, th));
   }
   return box;

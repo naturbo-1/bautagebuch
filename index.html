@@ -905,9 +905,21 @@ async function quickShare(e) {
 function backBtn(to = 'home', label = '← Zurück') { return el('button', { class: 'back', onclick: () => go(to) }, label); }
 function bottomBar(...btns) { return el('div', { class: 'sticky-bottom' }, el('div', { class: 'inner' }, ...btns)); }
 
-async function commit(msg) {
+/* Sicherungen auf dem Gerät: die letzten Stände bleiben erhalten (vor jedem Laden einer Excel und nach jedem Eintrag) */
+async function snapshot(label, bytes) {
+  try {
+    if (!S.book) return; bytes = bytes || await S.book.bytes();
+    const idx = (await IDB.get('snaps')) || []; const id = 'snap:' + Date.now();
+    await IDB.set(id, { bytes, name: S.book.name });
+    idx.unshift({ id, ts: Date.now(), label, name: S.book.name, me: S.me || '' });
+    while (idx.length > 10) { const x = idx.pop(); await IDB.del(x.id); }
+    await IDB.set('snaps', idx);
+  } catch (e) { console.warn('snapshot', e); }
+}
+async function commit(msg, snapLabel) {
   const bytes = await S.book.bytes();
   await IDB.set('wb', { bytes, name: S.book.name, ts: Date.now() });
+  if (snapLabel) await snapshot(snapLabel, bytes);
   S.unsaved = (S.unsaved || 0) + 1; LS.set('unsaved', S.unsaved);
   S.model = readModel(S.book);
   if (msg) toast(msg);
@@ -1047,6 +1059,7 @@ async function openBook(buf, name, quiet) {
   try {
     const b = await Book.open(buf, name);
     for (const need of ['Projekt', 'Personen', 'Räume', 'Bautagebuch', 'Anwesenheit']) if (!b.has(need)) throw new Error(`Blatt „${need}“ fehlt. Das ist keine naturbo-Bautagebuch-Datei.`);
+    if (S.book && S.unsaved) await snapshot(`Vor dem Laden von „${name}“ (${S.unsaved} ungespeicherte Änderungen)`);
     S.book = b; S.model = readModel(b);
     await IDB.set('wb', { bytes: new Uint8Array(buf), name, ts: Date.now() });
     S.unsaved = 0; LS.set('unsaved', 0);
@@ -1525,7 +1538,7 @@ async function saveBT(E) {
     const a = B.nextFree('Anwesenheit', 'A', 5, 1004); if (!a) break;
     B.setRow('Anwesenheit', a, { A: dateSerial(S.date), E: n, H: 'Bautagebuch', I: E.room === 'allgemein' ? 'Baustelle' : 'Raum ' + E.room, J: 'vor Ort', K: beg, L: end, M: pause, P: S.me, Q: dtSerial(new Date()) });
   }
-  await commit('Gespeichert ✓');
+  await commit('Gespeichert ✓', `Eintrag Raum ${E.room} · ${S.me || ''}`);
   S.entry = null; LS.set('entry', null);
   Voice.speak('Gespeichert.');
   go('home');
@@ -2031,15 +2044,18 @@ async function savedBytes() { stampSaved(); const b = await S.book.bytes(); awai
 function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
 /* ---------- Abgleich mit dem Projektordner ---------- */
 function usedPhotoNames() { const u = new Set(); const B = S.book; if (!B) return u; for (let r = 5; r <= 504; r++) for (const x of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); return u; }
+async function bytesHash(buf) { try { const h = await crypto.subtle.digest('SHA-1', buf instanceof ArrayBuffer ? buf : buf.buffer ? buf.slice().buffer : buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
 async function folderNewer(dir) {
-  // neuere Excel im Ordner als die, die dieses Gerät zuletzt geladen oder gespeichert hat?
+  // neuere Excel im Ordner als die, die dieses Gerät zuletzt geladen oder gespeichert hat? (auch von Hand in Excel geändert)
   try { if (!S.book) return null; const f = await (await dir.getFileHandle(S.book.name)).getFile(); if (f.lastModified <= (LS.get('syncMtime', 0) || 0) + 2000) return null;
-    let ls = ''; try { const O = await Book.open(await f.arrayBuffer(), f.name); ls = lastSavedText(O); if (ls && ls === lastSavedText()) { LS.set('syncMtime', f.lastModified); return null; } } catch (e) { }
-    return { file: f, ls }; } catch (e) { return null; }
+    const buf = await f.arrayBuffer(); const h = await bytesHash(buf);
+    if (h && h === LS.get('syncHash', '')) { LS.set('syncMtime', f.lastModified); return null; }
+    let ls = ''; try { ls = lastSavedText(await Book.open(buf, f.name)); } catch (e) { }
+    return { file: f, ls: ls && ls === lastSavedText() ? 'in Excel geändert' : ls }; } catch (e) { return null; }
 }
 async function mergeFolderFile(dir, f) {
   // neuere Excel aus dem Ordner in meinen Stand übernehmen (neue Einträge, Protokolle, Personen …), danach Fotos holen
-  await mergeFromFile(f, true); await loadFolderPhotos(dir); LS.set('syncMtime', f.lastModified);
+  await snapshot('Vor dem Übernehmen aus dem Ordner'); await mergeFromFile(f, true); await loadFolderPhotos(dir); LS.set('syncMtime', f.lastModified);
 }
 async function loadFolderPhotos(dir) {
   let n = 0;
@@ -2056,7 +2072,8 @@ async function syncCheck() {
     const dir = await IDB.get('saveDir'); if (!dir) return;
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { S.syncNeedsClick = true; render(); return; }
     S.syncNeedsClick = false; const nw = await folderNewer(dir); if (!nw) return;
-    if (!S.unsaved && !S.entry) { const v = S.view, pa = S.params; await openBook(await nw.file.arrayBuffer(), nw.file.name, true); if (v && v !== 'home') go(v, pa); LS.set('syncMtime', nw.file.lastModified); const n = await loadFolderPhotos(dir); toast(`Neuer Stand geladen${nw.ls ? ': ' + nw.ls : ''}${n ? ` · ${n} neue Fotos` : ''}`, 7000); }
+    if (S.unsaved && !S.entry) { await mergeFolderFile(dir, nw.file); toast(`Neuer Stand aus dem Ordner (${nw.ls || 'anderes Gerät'}) mit deinen Änderungen zusammengeführt. Nichts überschrieben.`, 7000); render(); return; }
+    if (!S.unsaved && !S.entry) { const v = S.view, pa = S.params; const buf = await nw.file.arrayBuffer(); LS.set('syncHash', await bytesHash(buf)); await openBook(buf, nw.file.name, true); if (v && v !== 'home') go(v, pa); LS.set('syncMtime', nw.file.lastModified); const n = await loadFolderPhotos(dir); toast(`Neuer Stand geladen${nw.ls ? ': ' + nw.ls : ''}${n ? ` · ${n} neue Fotos` : ''}`, 7000); }
     else { S.syncNewer = nw.ls || 'neuer Stand'; render(); }
   } catch (e) { console.warn('syncCheck', e); } finally { S.syncBusy = false; }
 }
@@ -2078,10 +2095,10 @@ async function loadFromFolder(choose) {
   for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(n) && !/^~\$/.test(n)) xs.push(await h.getFile());
   if (!xs.length) { toast(`Im Ordner „${dir.name}“ liegt keine Excel.`, 6000); return false; }
   const x = (S.book && xs.find(f => f.name === S.book.name)) || xs.sort((a, b) => b.lastModified - a.lastModified)[0];
-  if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen auf diesem Gerät sind noch nicht gespeichert. Trotzdem die Excel aus dem Ordner laden?`)) return false;
+  if (S.unsaved && S.book && x.name === S.book.name) { await mergeFolderFile(dir, x); toast(`Aus „${dir.name}“ übernommen und mit deinen ${S.unsaved} ungespeicherten Änderungen zusammengeführt. Nichts überschrieben.`, 8000); return true; }
   toast('Lade Excel und Fotos aus „' + dir.name + '“ …', 8000);
   const n = await loadFolderPhotos(dir);
-  await openBook(await x.arrayBuffer(), x.name, true); LS.set('syncMtime', x.lastModified);
+  { const buf = await x.arrayBuffer(); LS.set('syncHash', await bytesHash(buf)); await openBook(buf, x.name, true); } LS.set('syncMtime', x.lastModified);
   const ls = lastSavedText(); toast(`Geladen aus „${dir.name}“: ${x.name}${ls ? ` · zuletzt gespeichert ${ls}` : ''}${n ? ` · ${n} neue Fotos` : ''}`, 8000);
   return true;
 }
@@ -2106,7 +2123,15 @@ async function saveToFolder(choose) {
   const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); try { await mergeFolderFile(dir, nw.file); } catch (e) { console.warn(e); } }
   toast('Speichere in „' + dir.name + '“ …', 4000);
   const prevStamp = lastSavedText();
-  try { await writePath(dir, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true); }
+  try {
+    // alte Excel im Ordner vorher sichern: _Sicherungen/<Name>_<Datum_Uhrzeit>.xlsx (die letzten 15 bleiben)
+    try { const old = await (await dir.getFileHandle(S.book.name)).getFile(); const d = new Date(old.lastModified);
+      const sd = await dir.getDirectoryHandle('_Sicherungen', { create: true }); const bn = S.book.name.replace(/\.xlsx$/i, '') + `_${isoDate(d)}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.xlsx`;
+      await writePath(sd, bn, old, false);
+      const ks = []; for await (const [k, h] of sd.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(k)) ks.push(k); ks.sort(); for (const k of ks.slice(0, Math.max(0, ks.length - 15))) await sd.removeEntry(k);
+    } catch (e) { if (e.name !== 'NotFoundError') console.warn('Sicherung', e); }
+    const bytes = await savedBytes(); await writePath(dir, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(bytes));
+  }
   catch (e) {
     if (S.book.has('Projekt')) S.book.set('Projekt', 'C19', prevStamp || null); // „zuletzt gespeichert“ nur nach Erfolg
     if (e.name === 'NotFoundError' || e.name === 'NotAllowedError' || e.name === 'InvalidStateError') {
@@ -2157,6 +2182,7 @@ VIEWS.export = () => {
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
     el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
+  box.append(snapsCard());
   if (navigator.canShare) box.append(el('button', { class: 'btn big block', onclick: async () => {
     try {
       const { blob, ps } = await buildPackage(false);
@@ -2567,6 +2593,22 @@ function mergeButton() {
   const inp = el('input', { type: 'file', accept: '.zip,.xlsx,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await mergeFromFile(f); } });
   return el('div', {}, inp, el('button', { class: 'btn big block', onclick: () => inp.click() }, '📥 Paket von Kollegen übernehmen'),
     el('p', { class: 'small muted' }, 'Das Paket (ZIP) oder die Excel eines Kollegen wählen. Seine neuen Einträge, Protokolle, Fahrten und Fotos kommen in deine Datei. Nichts wird überschrieben.'));
+}
+
+/* ---------- Sicherungen auf diesem Gerät: anschauen und zurückholen (wird zusammengeführt, nichts geht verloren) ---------- */
+function snapsCard() {
+  const d = el('details', { class: 'card' }, el('summary', {}, el('b', {}, '🛟 Sicherungen auf diesem Gerät')));
+  d.addEventListener('toggle', async () => {
+    if (!d.open || d.dataset.f) return; d.dataset.f = '1'; const idx = (await IDB.get('snaps')) || [];
+    d.append(el('p', { class: 'small muted' }, 'Die App sichert nach jedem Eintrag und vor jedem Laden einer Excel. „Zurückholen“ führt die Sicherung mit dem jetzigen Stand zusammen: Fehlendes kommt zurück, nichts wird überschrieben. Im Projektordner liegen zusätzlich die letzten 15 Excel-Stände unter „_Sicherungen“.'));
+    if (!idx.length) { d.append(el('p', { class: 'muted' }, 'Noch keine Sicherung.')); return; }
+    d.append(el('div', { class: 'list' }, idx.map(x => el('div', { class: 'row', style: 'justify-content:space-between;gap:8px;flex-wrap:wrap' },
+      el('span', {}, el('b', {}, `${fmtDate(new Date(x.ts))} ${fmtTime(new Date(x.ts))}`), el('br'), el('span', { class: 'small muted' }, `${x.label}${x.me ? ' · ' + x.me : ''}`)),
+      el('span', { class: 'row', style: 'gap:6px' },
+        el('button', { class: 'btn', onclick: async () => { const v = await IDB.get(x.id); if (!v) { toast('Sicherung nicht mehr da.'); return; } await mergeFromFile(new File([v.bytes], v.name), false); render(); } }, 'Zurückholen'),
+        el('button', { class: 'back', onclick: async () => { const v = await IDB.get(x.id); if (v) await saveFile(v.name.replace(/\.xlsx$/i, '') + `_Sicherung_${isoDate(new Date(x.ts))}.xlsx`, new Blob([v.bytes], { type: XLSX_MIME })); } }, 'Als Excel'))))));
+  });
+  return d;
 }
 </script>
 <script>/* ================= Mails: anheften, lesen, Räumen zuordnen =================

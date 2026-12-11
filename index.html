@@ -3439,7 +3439,7 @@ async function importMailFiles(z, xlsxPath, exported) {
    Mails_nach_Firma/<Firma>/<Ordner>/  dieselben Mails, nach Firma sortiert
    Anhaenge_sortiert/<Art>/<Datum_Firma_Datei>   alle Anhänge nach Art (Lieferscheine, Pläne, …) */
 const ORIG_MAIL = '00_Mail_original.';
-// Logos, Footer und Signaturbilder aus Mails sind keine Anhänge (z. B. Dobler_MailFooter_354-156.jpg, image001.png)
+// Logos, Footer und Signaturbilder aus Mails sind keine Anhänge (z. B. Firma_MailFooter_123.jpg, image001.png)
 function isSigImg(name, size) {
   const n = String(name).split('/').pop(); if (!/\.(png|jpe?g|gif|bmp|emz|wmz)$/i.test(n)) return false;
   if (/footer|signatur|signature|logo|banner|^image\d{3}\.|^outlook|facebook|linkedin|instagram|xing|twitter|youtube|icon|zertifikat_klein|^~wrd/i.test(n)) return true;
@@ -4039,7 +4039,7 @@ function odSettingsCard() {
 </script>
 <script>/* naturbo Bautagebuch – Wochenbericht zum Einreichen (PDF, A4 quer)
    Leo (11.12.2026): wöchentlich ausdrucken und einreichen (Mail + Papier), Arbeitszeiten an/aus,
-   Unterschriften naturbo / GU Dobler / Bauherr, Zeitraum. Jeder Bericht wird gespeichert:
+   Unterschriften naturbo / Generalunternehmer / Bauherr, Zeitraum. Jeder Bericht wird gespeichert:
    in der App, im Ordner „Wochenberichte/“ und in der Excel (Blatt „Wochenberichte“). */
 
 const WB_FIRMA = 'naturbo Lehm GmbH';
@@ -4250,13 +4250,21 @@ async function wbPendingJobs() { return (await WBFiles.all()).filter(f => !f.exp
 async function wbMarkExported(list) { for (const f of list) await WBFiles.put(f.name, f.blob, true); }
 
 /* ---------- Ansicht ---------- */
+function guGuess() {
+  // Generalunternehmer aus der Personenliste: Kategorie/Firma mit „GU/Generalunternehmer“, am liebsten die Bauleitung
+  const ps = S.model.personen || []; const gu = ps.filter(p => /general|\bgu\b/i.test(p.kategorie + ' ' + p.position));
+  const bl = gu.find(p => /bauleit/i.test(p.position)) || gu[0];
+  const firmaGU = gu[0]?.firma || (/Generalunternehmer:?\s+(.+?(?:GmbH & Co\. KG|GmbH|AG|KG))/i.exec(S.model.projekt?.bemerkung || '') || [])[1] || '';
+  const blF = bl || ps.find(p => firmaGU && p.firma === firmaGU && /bauleit/i.test(p.position));
+  return { firma: firmaGU, name: blF ? `${blF.name}${blF.position ? ' (' + blF.position + ')' : ''}` : '' };
+}
 VIEWS.woche = ({ wk } = {}) => {
   const box = el('div', { class: 'stack wide' }); const P = S.model.projekt || {};
   const weeks = wbWeeks(); const pref = LS.get('wbPrefs', {}) || {};
   const now = new Date(); const def = weeks.find(w => w.n && w.mon <= now) || weeks[0];
   const sel = wk ? weeks.find(w => `${w.y}-${w.kw}` === wk) || def : def;
   const o = { az: pref.az !== false, lief: pref.lief !== false, fotos: !!pref.fotos, mails: !!pref.mails, guOn: pref.guOn !== false, bhOn: !!pref.bhOn,
-    sigNaturbo: pref.sigNaturbo || P.leitung || S.me || '', guFirma: pref.guFirma || 'Dobler GmbH & Co. KG', sigGU: pref.sigGU || 'Bernhard Pflanz (Bauleitung)', sigBH: pref.sigBH || P.ansprech || '', bem: '' };
+    sigNaturbo: pref.sigNaturbo || P.leitung || S.me || '', guFirma: pref.guFirma || guGuess().firma, sigGU: pref.sigGU || guGuess().name, sigBH: pref.sigBH || P.ansprech || '', bem: '' };
   const keep = () => { const { bem, ...rest } = o; LS.set('wbPrefs', rest); };
   box.append(backBtn(), el('h1', {}, '📄 Wochenbericht'), el('p', { class: 'muted', style: 'margin-top:-6px' }, 'Bautagebuch einer Woche zum Einreichen beim Bauherrn / GU: als PDF zum Mailen und zum Ausdrucken, mit Unterschriftsfeldern. Jeder Bericht wird gespeichert.'));
   box.append(el('label', { class: 'f' }, 'Welche Woche?'), el('div', { class: 'chips' }, weeks.slice(0, 10).map(w => el('button', { class: 'chip' + (w === sel ? ' on' : ''), onclick: () => go('woche', { wk: `${w.y}-${w.kw}` }) }, `KW ${w.kw} · ${fmtDate(w.mon).slice(0, 6)}–${fmtDate(new Date(w.mon.getTime() + 6 * 864e5)).slice(0, 6)}${w.n ? '' : ' (leer)'}`))));
@@ -4286,7 +4294,7 @@ VIEWS.woche = ({ wk } = {}) => {
     el('div', { class: 'subj' }, `${w.kw.replace('-', ' · ')} · ${w.zeitraum}`), el('div', { class: 'small muted' }, `erstellt ${w.am} von ${w.von}${w.az ? ' · Arbeitszeiten: ' + w.az : ''}${w.unterschrieben ? ' · unterschrieben/eingereicht: ' + w.unterschrieben : ''}`),
     el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
       el('button', { class: 'chip', onclick: async () => { const f = w.file && await WBFiles.get(w.file); if (!f) { toast('Das PDF liegt im Projektordner unter „Wochenberichte“.', 6000); return; } showWB(out, f.name, f.blob, ''); out.scrollIntoView({ behavior: 'smooth' }); } }, '📄 Öffnen'),
-      el('button', { class: 'chip', onclick: async () => { const v = prompt('Unterschrieben / eingereicht am (z. B. 14.12.2026, per Mail an Dobler):', w.unterschrieben || fmtDate(new Date())); if (v == null) return; S.book.set('Wochenberichte', 'G' + w.row, v); await commit('Wochenbericht vermerkt'); render(); } }, '✍️ Eingereicht vermerken'))))));
+      el('button', { class: 'chip', onclick: async () => { const v = prompt('Unterschrieben / eingereicht am (z. B. 14.12.2026, per Mail an den GU):', w.unterschrieben || fmtDate(new Date())); if (v == null) return; S.book.set('Wochenberichte', 'G' + w.row, v); await commit('Wochenbericht vermerkt'); render(); } }, '✍️ Eingereicht vermerken'))))));
   return box;
 };
 function showWB(out, name, blob, msg) {

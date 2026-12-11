@@ -2,6 +2,11 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.0.1 (11.12.2026)
+- **Fehler behoben:** 80 Mail-Dateien gingen beim 💾 nicht, weil die Pfade für Windows/OneDrive zu lang waren (über 260 Zeichen).
+  Jetzt sind Ordnernamen höchstens 50 Zeichen, Dateinamen höchstens 50 bis 60, Unterordner aus ZIP-Anhängen werden flach gemacht.
+  Beim ersten 💾 räumt die App ihre alten, zu langen Mail-Ordner einmal auf und sortiert neu. Die Excel-Links passen dazu.
+
 ## 3.0 (11.12.2026)
 Stand zum Baustart KW 51. Alles zusammen geprüft.
 

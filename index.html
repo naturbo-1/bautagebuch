@@ -303,7 +303,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.0 (11.12.2026)';
+const APP_VERSION = '3.0.1 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2219,7 +2219,14 @@ async function saveToFolder(choose) {
   LS.set('trash', left);
   const mf = await MailFiles.all(); let nm = 0;
   const okMf = [];
-  for (const f of mf) { try { if (await writePath(dir, `${f.ordner}/${f.name}`, f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(f.name); } }
+  // 3.0.1: kürzere Pfade. Einmalig die alten (zu langen) Mail-Ordner der App aufräumen und neu sortieren.
+  const relayout = (LS.get('mailLayout', 1) || 1) < 2;
+  if (relayout) { for (const f of mf) f.sorted = false; for (const k of ['Mails_nach_Firma', 'Anhaenge_sortiert']) { try { await dir.removeEntry(k, { recursive: true }); } catch (e) { } } }
+  for (const f of mf) { try { if (await writePath(dir, diskRel(f), f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(diskFile(f.name)); } }
+  if (relayout && okMf.length === mf.length) { try { const md = await dir.getDirectoryHandle('Mails'); const keep = new Set(mf.map(f => diskMailDir(f.ordner).slice(6)));
+      const olds = new Set(mf.map(f => safeSeg(String(f.ordner).split('/').pop())));
+      for (const o of olds) if (!keep.has(o)) { try { await md.removeEntry(o, { recursive: true }); } catch (e) { } } } catch (e) { }
+    LS.set('mailLayout', 2); }
   // zusätzlich sortiert ablegen: Mails_nach_Firma/<Firma>/… und Anhaenge_sortiert/<Art>/…
   const sj = await sortedJobs(okMf); const sBad = new Set(); let ns = 0;
   if (sj.length > 20) toast(`Sortiere ${sj.length} Mail-Dateien in „Mails_nach_Firma“ und „Anhaenge_sortiert“ …`, 6000);
@@ -3047,12 +3054,18 @@ function anhArt(name, m) {
   if (/^(jpe?g|png|heic|webp|gif|bmp)$/.test(ext)) return 'Fotos';
   return test(n) || (/^(pdf|tif|tiff)$/.test(ext) ? test(subj) : '') || 'Dokumente';
 }
-function firmaOf(m) { return safeSeg(String(m.firma || m.von || 'Ohne Firma').trim() || 'Ohne Firma'); }
-function mailBase(m) { return safeSeg(String(m.ordner).split('/').pop()); }
+function firmaOf(m) { return shortName(String(m.firma || m.von || 'Ohne Firma').trim() || 'Ohne Firma', 24); }
+// Kurze Pfade: Windows/OneDrive schafft nur ~260 Zeichen, und der OneDrive-Pfad selbst ist schon ~100 lang
+function shortName(n, max) { n = safeSeg(String(n)); if (n.length <= max) return n; const m = /(\.\w{1,5})$/.exec(n); const e = m ? m[1] : ''; return n.slice(0, max - e.length).replace(/[_. -]+$/, '') + e; }
+function mailBase(m) { return shortName(String(m.ordner || m).split('/').pop(), 50); }
+function diskMailDir(ordner) { return 'Mails/' + mailBase(ordner); }
+function diskFile(name) { return shortName(String(name).split('/').pop(), 50); } // Unterordner aus ZIPs flach machen
+function diskRel(f) { return `${diskMailDir(f.ordner)}/${diskFile(f.name)}`; }
 function sortedPaths(f, m) {
-  const out = [`Mails_nach_Firma/${firmaOf(m)}/${mailBase(m)}/${f.name}`];
+  const sub = shortName(String(m.ordner).split('/').pop().replace(/^(\d{4}-\d\d-\d\d_\d{4})_[^_]+_?/, '$1_'), 40); // Firma steht schon im Ordner darüber
+  const out = [`Mails_nach_Firma/${firmaOf(m)}/${sub}/${diskFile(f.name)}`];
   if (!isOrigMail(f.name)) { const d = m.datum ? isoDate(m.datum) : String(m.ordner).split('/').pop().slice(0, 10);
-    out.push(`Anhaenge_sortiert/${anhArt(f.name, m)}/${d}_${firmaOf(m).split(/[\s,]+/)[0]}_${f.name.split('/').pop()}`); }
+    out.push(`Anhaenge_sortiert/${anhArt(f.name, m)}/${shortName(`${d}_${firmaOf(m).split(/[\s,]+/)[0].slice(0, 12)}_${f.name.split('/').pop()}`, 60)}`); }
   return out;
 }
 function mailLinksUpdate(B) {
@@ -3061,7 +3074,7 @@ function mailLinksUpdate(B) {
   const q = s => String(s).replace(/"/g, '""');
   for (const m of readMails(B)) { if (!m.ordner) continue;
     const f = firmaOf(m);
-    B.setFormula('Mails', 'Q' + m.row, `HYPERLINK("Mails/${q(mailBase(m))}/","📁 Mail öffnen")`, '📁 Mail öffnen');
+    B.setFormula('Mails', 'Q' + m.row, `HYPERLINK("${q(diskMailDir(m.ordner))}/","📁 Mail öffnen")`, '📁 Mail öffnen');
     B.setFormula('Mails', 'R' + m.row, `HYPERLINK("Mails_nach_Firma/${q(f)}/","📁 ${q(f)}")`, '📁 ' + f); }
 }
 async function sortedJobs(mf) {
@@ -3554,7 +3567,7 @@ async function odSave(retry = true) {
     try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     await odPut(base, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
-    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: `${f.ordner}/${f.name}`, blob: f.blob })), ...(await sortedJobs(mf))];
+    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf))];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
     let n = 0, i = 0;
     for (const [d, js] of Object.entries(dirs)) {

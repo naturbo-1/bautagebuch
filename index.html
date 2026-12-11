@@ -453,6 +453,16 @@ class Book {
     }
     this.dirty.add(sheet); return true;
   }
+  // Formel setzen (z. B. HYPERLINK auf einen Ordner neben der Excel). Nur für Zellen, die die App selbst verwaltet.
+  setFormula(sheet, ref, formula, cached) {
+    const doc = this.docs[sheet]; if (!doc) throw new Error('Blatt fehlt: ' + sheet);
+    const c = this._cell(doc, ref, true); const old = c.getElementsByTagNameNS(NS, 'f')[0];
+    if (old && old.textContent === formula) return false;
+    while (c.firstChild) c.removeChild(c.firstChild); c.setAttribute('t', 'str');
+    const f = doc.createElementNS(NS, 'f'); f.textContent = formula; c.appendChild(f);
+    const v = doc.createElementNS(NS, 'v'); v.textContent = cached == null ? '' : String(cached); c.appendChild(v);
+    this.dirty.add(sheet); return true;
+  }
   setRow(sheet, r, obj) { for (const [col, v] of Object.entries(obj)) if (v !== undefined) this.set(sheet, col + r, v); }
   nextFree(sheet, col, from, to) { for (let r = from; r <= to; r++) if (this.str(sheet, col + r) === '') return r; return null; }
   async copySheet(src, newName, afterName) {
@@ -1308,7 +1318,7 @@ function roomHistory(nr) {
     if (B.str('Bautagebuch', 'D' + r) !== nr) continue;
     const by = B.str('Bautagebuch', 'E' + r);
     if (!isBoss() && by && by !== S.me) continue;
-    out.push({ row: r, status: B.str('Bautagebuch', 'R' + r), datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), notes: Object.fromEntries(B.str('Bautagebuch', 'Q' + r).split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
+    out.push({ row: r, status: B.str('Bautagebuch', 'R' + r), datum: serialToDateStr(B.get('Bautagebuch', 'A' + r)), by, stand: B.str('Bautagebuch', 'F' + r), gemacht: B.str('Bautagebuch', 'G' + r), bet: B.str('Bautagebuch', 'H' + r), probleme: B.str('Bautagebuch', 'M' + r), summ: B.str('Bautagebuch', 'O' + r), notes: Object.fromEntries(B.str('Bautagebuch', 'Q' + r).split(/\n+/).map(l => /^(.+?\.\w{3,4}):\s*(.+)$/.exec(l.trim())).filter(Boolean).map(m => [m[1], m[2]])), fotos: B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean) });
   }
   return out.reverse();
 }
@@ -1378,8 +1388,15 @@ function historyCard(nr) {
           window.showDirectoryPicker ? el('button', { class: 'btn primary block', onclick: async () => { if (await loadFromFolder(!LS.get('saveDirName', ''))) render(); } }, LS.get('saveDirName', '') ? `📁 Aus Ordner „${LS.get('saveDirName', '')}“ laden` : '📁 Projektordner wählen und laden') : null,
           zi, el('button', { class: 'btn block', onclick: () => zi.click() }, '🗜 Aus ZIP laden'))); } })();
     box.append(el('div', { class: 'hist' }, el('p', {}, el('b', {}, e.datum), ' · ', e.by, (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'margin-left:8px;padding:2px 8px', onclick: () => editEntry(e.row) }, '✏️ Ändern') : null),
-      /^unvollst/i.test(e.status || '') ? el('div', { class: 'row small muted', style: 'gap:8px;flex-wrap:wrap' }, el('span', {}, '✎ ' + e.status), (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'padding:2px 8px', onclick: () => resumeRow(e.row) }, 'Weiter ausfüllen') : null) : null, e.stand ? el('p', {}, e.stand) : null,
-      e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null, th));
+      // Inhalt immer zeigen, auch bei unvollständigen Einträgen (Leo: „ich möchte meine Einträge sehen“)
+      e.stand ? el('p', { style: 'white-space:pre-line' }, e.stand) : null,
+      e.gemacht && e.gemacht !== e.stand ? el('p', { style: 'white-space:pre-line' }, el('span', { class: 'muted' }, 'Gemacht: '), e.gemacht) : null,
+      e.bet ? el('p', { class: 'small' }, el('span', { class: 'muted' }, 'Dabei: '), e.bet) : null,
+      e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null,
+      !e.stand && !e.gemacht && !e.probleme && e.summ ? el('p', { style: 'white-space:pre-line' }, e.summ.replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '')) : null,
+      Object.keys(e.notes).length && !e.fotos.length ? el('p', { class: 'small' }, Object.values(e.notes).join(' · ')) : null,
+      th,
+      /^unvollst/i.test(e.status || '') ? el('div', { class: 'row small muted', style: 'gap:8px;flex-wrap:wrap;font-size:.8rem;opacity:.75' }, el('span', {}, 'ⓘ optional noch: ' + e.status.replace(/^unvollständig:\s*fehlt\s*/i, '')), (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'padding:0 6px;font-size:.8rem', onclick: () => resumeRow(e.row) }, 'ergänzen') : null) : null));
   }
   return box;
 }
@@ -2046,7 +2063,7 @@ async function buildPackage(all) {
   const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
   return { blob, ps };
 }
-async function markExported(ps) { for (const p of ps) { p.exported = true; await IDB.putPhoto(p); } for (const f of ps.mailFiles || []) await MailFiles.put(f.ordner, f.name, f.blob, true); S.unsaved = 0; LS.set('unsaved', 0); }
+async function markExported(ps) { for (const p of ps) { p.exported = true; await IDB.putPhoto(p); } for (const f of ps.mailFiles || []) await MailFiles.put(f.ordner, f.name, f.blob, true, !!f.sorted); S.unsaved = 0; LS.set('unsaved', 0); }
 /* Gemeinsame ZIP-Helfer: Excel im Paket finden, Originalfotos übernehmen, Paket speichern */
 const zipExcel = z => Object.values(z.files).find(e => !e.dir && /\.xlsx$/i.test(e.name) && !/(^|\/)(~\$|__MACOSX)/.test(e.name));
 async function zipPhotos(z, exported, onlyFotos) {
@@ -2180,6 +2197,7 @@ async function saveToFolder(choose) {
       await writePath(sd, bn, old, false);
       const ks = []; for await (const [k, h] of sd.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(k)) ks.push(k); ks.sort(); for (const k of ks.slice(0, Math.max(0, ks.length - 15))) await sd.removeEntry(k);
     } catch (e) { if (e.name !== 'NotFoundError') console.warn('Sicherung', e); }
+    try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     const bytes = await savedBytes(); await writePath(dir, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(bytes));
   }
   catch (e) {
@@ -2202,6 +2220,11 @@ async function saveToFolder(choose) {
   const mf = await MailFiles.all(); let nm = 0;
   const okMf = [];
   for (const f of mf) { try { if (await writePath(dir, `${f.ordner}/${f.name}`, f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(f.name); } }
+  // zusätzlich sortiert ablegen: Mails_nach_Firma/<Firma>/… und Anhaenge_sortiert/<Art>/…
+  const sj = await sortedJobs(okMf); const sBad = new Set(); let ns = 0;
+  if (sj.length > 20) toast(`Sortiere ${sj.length} Mail-Dateien in „Mails_nach_Firma“ und „Anhaenge_sortiert“ …`, 6000);
+  for (const j of sj) { try { if (await writePath(dir, j.rel, j.blob, false)) ns++; } catch (e) { sBad.add(j.f); bad.push(j.rel.split('/').pop()); } }
+  for (const f of okMf) if (!sBad.has(f) && sj.some(j => j.f === f)) f.sorted = true;
   const badSet = new Set(bad); const okPs = ps.filter(p => !badSet.has(p.name)); okPs.mailFiles = okMf; await markExported(okPs);
   LS.set('saveDirName', dir.name);
   const cp = (await IDB.photos()).filter(p => p.copy).length;
@@ -2918,14 +2941,14 @@ function senderPerson(mail, name) {
 }
 
 /* ---------- Excel-Blatt „Mails“ ---------- */
-const MAIL_COLS = [['A', 'Datum', 17], ['B', 'Absender', 24], ['C', 'Firma', 18], ['D', 'Mail-Adresse', 26], ['E', 'Betreff', 40], ['F', 'Kurz (eine Zeile)', 60], ['G', 'Räume', 16], ['H', 'Änderung', 10], ['I', 'Ordner (neben der Excel)', 44], ['J', 'Anhänge', 44], ['K', 'Angeheftet von', 18], ['L', 'Text der Mail (Auszug)', 60], ['M', 'Links (Planportal, gelten meist 28 Tage)', 60], ['N', 'An', 40], ['O', 'CC', 40], ['P', 'Thema / KI geprüft', 30]];
+const MAIL_COLS = [['A', 'Datum', 17], ['B', 'Absender', 24], ['C', 'Firma', 18], ['D', 'Mail-Adresse', 26], ['E', 'Betreff', 40], ['F', 'Kurz (eine Zeile)', 60], ['G', 'Räume', 16], ['H', 'Änderung', 10], ['I', 'Ordner (neben der Excel)', 44], ['J', 'Anhänge', 44], ['K', 'Angeheftet von', 18], ['L', 'Text der Mail (Auszug)', 60], ['M', 'Links (Planportal, gelten meist 28 Tage)', 60], ['N', 'An', 40], ['O', 'CC', 40], ['P', 'Thema / KI geprüft', 30], ['Q', 'Mail-Ordner (Link)', 18], ['R', 'Alle Mails der Firma (Link)', 26]];
 function ensureMailSheet(B) {
-  if (B.has('Mails')) { for (const i of [12, 13, 14, 15]) { const c = MAIL_COLS[i][0] + '4'; if (!B.str('Mails', c)) { B.set('Mails', c, MAIL_COLS[i][1]); B._cell(B.docs.Mails, c, true).setAttribute('s', '11'); } } return; }
+  if (B.has('Mails')) { for (const i of [12, 13, 14, 15, 16, 17]) { const c = MAIL_COLS[i][0] + '4'; if (!B.str('Mails', c)) { B.set('Mails', c, MAIL_COLS[i][1]); B._cell(B.docs.Mails, c, true).setAttribute('s', '11'); } } return; }
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
   const cell = (ref, s, t) => `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
   const xml = `<worksheet xmlns="${NS}" xmlns:r="${NSR}"><sheetPr><tabColor rgb="00C0A57F"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${MAIL_COLS.map(([c, , w]) => `<col min="${colNum(c)}" max="${colNum(c)}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>`
     + `<row r="1" ht="22" customHeight="1">${cell('A1', 1, 'Mails')}</row><row r="2" ht="22" customHeight="1">${cell('A2', 2, 'Angeheftete Mails. Die Anhänge liegen im Ordner „Mails“ neben dieser Excel (Spalte I). Räume: mehrere mit Komma.')}</row>`
-    + `<row r="4" ht="30" customHeight="1">${MAIL_COLS.map(([c, h]) => cell(c + '4', 11, h)).join('')}</row></sheetData><autoFilter ref="A4:P4"/><pageMargins left="0.4" right="0.4" top="0.8" bottom="0.8" header="0.4" footer="0.4"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
+    + `<row r="4" ht="30" customHeight="1">${MAIL_COLS.map(([c, h]) => cell(c + '4', 11, h)).join('')}</row></sheetData><autoFilter ref="A4:R4"/><pageMargins left="0.4" right="0.4" top="0.8" bottom="0.8" header="0.4" footer="0.4"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
   B.addSheet('Mails', xml, B.order.includes('Protokoll') ? [...B.order].reverse().find(n => /^Protokoll/.test(n)) : B.order[B.order.length - 1]);
 }
 Book.prototype.addSheet = function (name, xml, afterName) {
@@ -2984,7 +3007,7 @@ function mailsForRoom(nr) { return readMails(S.book).filter(m => m.raeume.includ
 /* ---------- Anhänge auf dem Gerät ---------- */
 const MailFiles = {
   key: (ordner, name) => 'mf:' + ordner + '/' + name,
-  async put(ordner, name, blob, exported = false) { await IDB.set(this.key(ordner, name), { ordner, name, blob, exported }); const idx = (await IDB.get('mf_index')) || []; const k = this.key(ordner, name); if (!idx.includes(k)) { idx.push(k); await IDB.set('mf_index', idx); } },
+  async put(ordner, name, blob, exported = false, sorted = false) { await IDB.set(this.key(ordner, name), { ordner, name, blob, exported, sorted }); const idx = (await IDB.get('mf_index')) || []; const k = this.key(ordner, name); if (!idx.includes(k)) { idx.push(k); await IDB.set('mf_index', idx); } },
   async get(ordner, name) { return await IDB.get(this.key(ordner, name)); },
   async all() { const idx = (await IDB.get('mf_index')) || []; const out = []; for (const k of idx) { const v = await IDB.get(k); if (v) out.push(v); } return out; },
   async del(ordner) { const idx = (await IDB.get('mf_index')) || []; const keep = []; for (const k of idx) { if (k.startsWith('mf:' + ordner + '/')) await IDB.del(k); else keep.push(k); } await IDB.set('mf_index', keep); },
@@ -2999,6 +3022,53 @@ async function importMailFiles(z, xlsxPath, exported) {
     await MailFiles.put(m[2], m[3], new Blob([await e.async('arraybuffer')], { type: mimeOf(m[3]) }), exported); n++;
   }
   return n;
+}
+
+/* ---------- Sortierte Ablage im Projektordner ----------
+   Mails/<Ordner>/                     alle Mails, chronologisch (Original-Mail + Anhänge)
+   Mails_nach_Firma/<Firma>/<Ordner>/  dieselben Mails, nach Firma sortiert
+   Anhaenge_sortiert/<Art>/<Datum_Firma_Datei>   alle Anhänge nach Art (Lieferscheine, Pläne, …) */
+const ORIG_MAIL = '00_Mail_original.';
+function isOrigMail(n) { return String(n).startsWith(ORIG_MAIL); }
+const ANH_ARTEN = ['Lieferscheine', 'Rechnungen', 'Angebote_Auftraege', 'Plaene', 'Protokolle', 'Termine', 'Fotos', 'Dokumente'];
+function anhArt(name, m) {
+  const n = String(name).split('/').pop().toLowerCase(); const subj = String(m?.betreff || '').toLowerCase();
+  const ext = (/\.(\w+)$/.exec(n) || [])[1] || '';
+  const test = t => {
+    if (/liefersch|lieferschein|delivery|\bls[-_ ]?\d|warenbegleit|frachtbrief/.test(t)) return 'Lieferscheine';
+    if (/rechnung|invoice|gutschrift|\bre[-_ ]?\d{3}/.test(t)) return 'Rechnungen';
+    if (/angebot|auftrag|bestell|\bab[-_ ]?\d|nachtrag|leistungsverz|\blv\b/.test(t)) return 'Angebote_Auftraege';
+    if (/protokoll|niederschrift|abnahme/.test(t)) return 'Protokolle';
+    if (/terminplan|bauzeiten|taktplan|terminkonzept|ablaufplan/.test(t)) return 'Termine';
+    if (/plan|grundriss|schnitt|ansicht|deckenspiegel|detail|layout|zeichnung|\bwp\b|ausf/.test(t)) return 'Plaene';
+    return '';
+  };
+  if (/^(dwg|dxf|plt|ifc|dwf)$/.test(ext)) return 'Plaene';
+  if (/^(jpe?g|png|heic|webp|gif|bmp)$/.test(ext)) return 'Fotos';
+  return test(n) || (/^(pdf|tif|tiff)$/.test(ext) ? test(subj) : '') || 'Dokumente';
+}
+function firmaOf(m) { return safeSeg(String(m.firma || m.von || 'Ohne Firma').trim() || 'Ohne Firma'); }
+function mailBase(m) { return safeSeg(String(m.ordner).split('/').pop()); }
+function sortedPaths(f, m) {
+  const out = [`Mails_nach_Firma/${firmaOf(m)}/${mailBase(m)}/${f.name}`];
+  if (!isOrigMail(f.name)) { const d = m.datum ? isoDate(m.datum) : String(m.ordner).split('/').pop().slice(0, 10);
+    out.push(`Anhaenge_sortiert/${anhArt(f.name, m)}/${d}_${firmaOf(m).split(/[\s,]+/)[0]}_${f.name.split('/').pop()}`); }
+  return out;
+}
+function mailLinksUpdate(B) {
+  // Excel, Blatt Mails: Spalte Q öffnet den Mail-Ordner, Spalte R alle Mails dieser Firma (relative Links, wie bei den Fotos)
+  if (!B || !B.has('Mails')) return; ensureMailSheet(B);
+  const q = s => String(s).replace(/"/g, '""');
+  for (const m of readMails(B)) { if (!m.ordner) continue;
+    const f = firmaOf(m);
+    B.setFormula('Mails', 'Q' + m.row, `HYPERLINK("Mails/${q(mailBase(m))}/","📁 Mail öffnen")`, '📁 Mail öffnen');
+    B.setFormula('Mails', 'R' + m.row, `HYPERLINK("Mails_nach_Firma/${q(f)}/","📁 ${q(f)}")`, '📁 ' + f); }
+}
+async function sortedJobs(mf) {
+  // Dateien, die noch nicht sortiert abgelegt sind
+  const byOrd = {}; for (const m of readMails(S.book)) byOrd[m.ordner] = m;
+  const jobs = []; for (const f of mf) { if (f.sorted) continue; const m = byOrd[f.ordner]; if (!m) continue; for (const rel of sortedPaths(f, m)) jobs.push({ rel, blob: f.blob, f }); }
+  return jobs;
 }
 
 /* ---------- Mail anheften ---------- */
@@ -3020,14 +3090,18 @@ async function attachMailFiles(files) {
     const firma = p?.firma || m.firma || (/^(gmail|gmx|web|t-online|outlook|hotmail|yahoo|icloud|freenet)$/i.test(dom) ? '' : dom.split(/[-_]/).map(cap).join(' '));
     const kurzFirma = (firma || m.from).split(/[\s,]+/)[0];
     const ordner = 'Mails/' + `${isoDate(m.date)}_${pad(m.date.getHours())}${pad(m.date.getMinutes())}_${kurzFirma}_${(m.subject || 'ohne Betreff').replace(/^((aw|wg|re|fw|fwd)\s*:\s*)+/i, '')}`.replace(/[^\w\-äöüÄÖÜß.]+/g, '_').replace(/_+/g, '_').replace(/_$/, '').slice(0, 80);
+    const orig = ORIG_MAIL + (/\.msg$/i.test(f.name) ? 'msg' : 'eml');
     const dup = readMails(B).find(x => x.ordner === ordner);
-    if (dup) { if (!dup.an.length && (m.to || m.cc)) { mailSet(B, 'N' + dup.row, m.to || ''); mailSet(B, 'O' + dup.row, m.cc || ''); n++; } else skip++; continue; }
+    if (dup) { let did = false; if (!dup.an.length && (m.to || m.cc)) { mailSet(B, 'N' + dup.row, m.to || ''); mailSet(B, 'O' + dup.row, m.cc || ''); did = true; }
+      if (!(await MailFiles.get(ordner, orig))) { await MailFiles.put(ordner, orig, new Blob([f], { type: mimeOf(orig) })); did = true; }
+      if (did) n++; else skip++; continue; }
     const r = B.nextFree('Mails', 'I', 5, 2004); if (!r) { toast('Blatt „Mails“ ist voll.'); break; }
     const rooms = guessRooms(m);
     const vals = { N: m.to || '', O: m.cc || '', A: dtSerial(m.date), B: p?.name || m.from, C: firma, D: m.fromMail, E: m.subject, F: quickSummary(m), G: rooms.join(', '), H: CHANGE_RE.test(m.subject + ' ' + (m.body || '').slice(0, 3000)) && rooms.length ? 'ja' : '', I: ordner, J: m.attachments.map(a => a.name).join('\n'), K: [S.me, m.fwdBy ? 'weitergeleitet von ' + m.fwdBy : ''].filter(Boolean).join(', '), L: (m.mitteilung || m.body || '').slice(0, 4000), M: m.links.map(l => `${l.label} | ${l.name || ''} | ${l.url}`).join('\n') };
     for (const [c, v] of Object.entries(vals)) mailSet(B, c + r, v);
     B._cell(B.docs.Mails, 'A' + r, true).setAttribute('s', dtS); // Datum + Uhrzeit
     for (const a of m.attachments) await MailFiles.put(ordner, a.name, new Blob([a.data], { type: a.type || mimeOf(a.name) }));
+    await MailFiles.put(ordner, orig, new Blob([f], { type: mimeOf(orig) })); // die Original-Mail selbst (zum Öffnen in Outlook)
     n++; lastRow = r;
   }
   if (n) await commit(`${n} Mail${n > 1 ? 's' : ''} angeheftet bzw. ergänzt`); else if (skip) toast('Diese Mail ist schon angeheftet.');
@@ -3106,6 +3180,7 @@ function mailDetail(m) {
       all ? el('a', { class: 'btn primary block', href: all.url, target: '_blank', rel: 'noopener' }, '⬇ Alle Dateien herunterladen (ZIP)') : null,
       Object.entries(files).map(([k, ls]) => el('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap;align-items:center' }, el('span', { class: 'small', style: 'flex:1 1 220px' }, short(k)), ls.map(l => el('a', { class: 'chip', href: l.url, target: '_blank', rel: 'noopener' }, l.label.toUpperCase()))))));
   }
+  box.append(el('button', { class: 'btn block', onclick: () => openOrigMail(m) }, '✉️ Original-Mail öffnen (Outlook)'));
   const addInp = el('input', { type: 'file', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; toast('Dateien werden übernommen …', 4000);
     const atts = await expandZips(await Promise.all(fs.map(async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()), type: f.type || mimeOf(f.name) }))));
     const names = new Set(m.anh); for (const a of atts) { await MailFiles.put(m.ordner, a.name, new Blob([a.data], { type: a.type || mimeOf(a.name) })); names.add(a.name); }
@@ -3127,13 +3202,14 @@ VIEWS.mails = ({ open, von, tab, firm } = {}) => {
   box.addEventListener('drop', async e => { e.preventDefault(); box.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { toast('Mails werden gelesen …', 4000); afterMailImport(await attachMailFiles(fs)); } });
   if (!all.length) { box.append(el('div', { class: 'alert hi' }, 'Noch keine Mails angeheftet.')); return box; }
   const t = tab || 'mails';
-  box.append(el('div', { class: 'chips' }, el('button', { class: 'chip' + (t === 'mails' ? ' on' : ''), onclick: () => go('mails', { von }) }, `✉️ Mails (${all.length})`), el('button', { class: 'chip' + (t === 'pdf' ? ' on' : ''), onclick: () => go('mails', { tab: 'pdf', von }) }, `📄 Nur PDFs (${all.reduce((a, m) => a + pdfCount(m), 0)})`), el('button', { class: 'chip' + (t === 'chg' ? ' on' : ''), onclick: () => go('mails', { tab: 'chg', von }) }, `! Änderungen (${all.filter(m => m.aenderung).length})`), el('button', { class: 'chip' + (t === 'verlauf' ? ' on' : ''), onclick: () => go('mails', { tab: 'verlauf', von }) }, '📊 Verlauf: wer schreibt wem')), kiReady() && isBoss() ? kiAllButton(all) : null);
+  box.append(el('div', { class: 'chips' }, el('button', { class: 'chip' + (t === 'mails' ? ' on' : ''), onclick: () => go('mails', { von }) }, `✉️ Mails (${all.length})`), el('button', { class: 'chip' + (t === 'pdf' ? ' on' : ''), onclick: () => go('mails', { tab: 'pdf', von }) }, `📄 Nur PDFs (${all.reduce((a, m) => a + pdfCount(m), 0)})`), el('button', { class: 'chip' + (t === 'chg' ? ' on' : ''), onclick: () => go('mails', { tab: 'chg', von }) }, `! Änderungen (${all.filter(m => m.aenderung).length})`), el('button', { class: 'chip' + (t === 'firma' ? ' on' : ''), onclick: () => go('mails', { tab: 'firma', von }) }, '🏢 Nach Firma + Anhänge'), el('button', { class: 'chip' + (t === 'verlauf' ? ' on' : ''), onclick: () => go('mails', { tab: 'verlauf', von }) }, '📊 Verlauf: wer schreibt wem')), kiReady() && isBoss() ? kiAllButton(all) : null);
   // Absender-Filter
   const cnt = {}; for (const m of all) { const k = m.firma || m.von; cnt[k] = (cnt[k] || 0) + 1; }
   box.append(el('div', { class: 'chips' }, el('span', { class: 'small muted' }, 'Absender: '), el('button', { class: 'chip' + (!von ? ' on' : ''), onclick: () => go('mails', { tab }) }, 'alle'),
     Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([k, n]) => el('button', { class: 'chip' + (von === k ? ' on' : ''), onclick: () => go('mails', { tab, von: k }) }, `${k} (${n})`))));
   let list = all.filter(m => !von || (m.firma || m.von) === von); if (t === 'chg') list = list.filter(m => m.aenderung);
   if (t === 'verlauf') { box.append(mailTimeline(all, von, tab, firm)); return box; }
+  if (t === 'firma') { box.append(mailsByFirm(list, von)); return box; }
   if (t === 'pdf') {
     const rows = []; for (const m of list) { for (const n of m.anh.filter(n => /\.pdf$/i.test(n))) rows.push({ m, n }); const have = new Set(m.anh.map(n => n.split('/').pop())); for (const l of m.links.filter(l => /\.pdf$/i.test(l.name) && !have.has(l.name))) rows.push({ m, n: l.name, url: l.url }); }
     box.append(el('div', { class: 'list' }, rows.map(({ m, n, url }) => el('button', { class: 'mailrow', onclick: () => url ? window.open(url, '_blank', 'noopener') : openMailFile(m.ordner, n) }, el('div', { class: 'subj' }, (url ? '🔗 ' : '📄 ') + n.split('/').pop().split('#').pop() + (url ? ' (Link im Portal)' : '')), el('div', { class: 'small muted' }, `${m.datum ? fmtDate(m.datum) : ''} · ${m.firma || m.von} · ${m.betreff}`), el('div', { class: 'small' }, mailBadge(m))))));
@@ -3147,6 +3223,34 @@ VIEWS.mails = ({ open, von, tab, firm } = {}) => {
   if (cur) { const b2 = el('div', { class: 'stack' }); b2.append(el('button', { class: 'back', onclick: () => go('mails', { von, tab }) }, '← Alle Mails'), mailDetail(cur)); return b2; }
   box.append(listEl); return box;
 };
+async function openOrigMail(m) {
+  for (const x of ['msg', 'eml']) { const f = await MailFiles.get(m.ordner, ORIG_MAIL + x); if (f) { await saveFile(`${mailBase(m)}.${x}`, f.blob); return; } }
+  toast('Die Original-Mail ist nicht auf diesem Gerät. Die Mail einmal neu hineinziehen, dann ist sie da.', 7000);
+}
+const ART_ICON = { Lieferscheine: '🚚', Rechnungen: '💶', Angebote_Auftraege: '📝', Plaene: '📐', Protokolle: '🗒', Termine: '📅', Fotos: '🖼', Dokumente: '📄' };
+const artLabel = a => a.replace('_', ' / ').replace('Plaene', 'Pläne').replace('Auftraege', 'Aufträge');
+function mailsByFirm(list, von) {
+  // Je Firma: alle Anhänge nach Art (Lieferscheine, Pläne …) und alle Mails, alles direkt zum Öffnen
+  const box = el('div', { class: 'stack' });
+  const g = {}; for (const m of list) (g[m.firma || m.von || 'Ohne Firma'] = g[m.firma || m.von || 'Ohne Firma'] || []).push(m);
+  const firms = Object.entries(g).sort((a, b) => b[1].length - a[1].length);
+  box.append(infoTip('So liegt es im Projektordner', el('div', { class: 'small' }, 'Beim 💾 legt die App alles dreifach ab: ', el('b', {}, 'Mails/'), ' (alle, nach Datum), ', el('b', {}, 'Mails_nach_Firma/<Firma>/'), ' und ', el('b', {}, 'Anhaenge_sortiert/<Art>/'), ' (Lieferscheine, Pläne, Rechnungen …). In der Excel, Blatt „Mails“, öffnen die Spalten Q und R die Ordner mit einem Klick.')));
+  for (const [f, ms] of firms) {
+    const files = []; for (const m of ms) for (const n of m.anh) files.push({ m, n, art: anhArt(n, m) });
+    const arts = {}; for (const x of files) (arts[x.art] = arts[x.art] || []).push(x);
+    const det = el('details', { class: 'card', open: firms.length === 1 || von === f });
+    det.append(el('summary', {}, el('b', {}, f + ' '), el('span', { class: 'muted' }, `· ${ms.length} Mail${ms.length > 1 ? 's' : ''} · ${files.length} Anhänge`), ' ', Object.keys(arts).sort((a, b) => ANH_ARTEN.indexOf(a) - ANH_ARTEN.indexOf(b)).map(a => el('span', { class: 'chip' }, `${ART_ICON[a] || ''} ${arts[a].length}`))));
+    const inner = el('div', { class: 'stack', style: 'margin-top:8px' });
+    for (const a of ANH_ARTEN.filter(a => arts[a])) {
+      inner.append(el('div', {}, el('div', { class: 'small', style: 'font-weight:600;margin:4px 0' }, `${ART_ICON[a]} ${artLabel(a)} (${arts[a].length})`),
+        el('div', { class: 'chips' }, arts[a].map(({ m, n }) => el('button', { class: 'chip', title: m.betreff, onclick: () => openMailFile(m.ordner, n) }, `${m.datum ? fmtDate(m.datum).slice(0, 6) + ' ' : ''}${n.split('/').pop().split('#').pop()}`)))));
+    }
+    if (files.length) inner.append(el('button', { class: 'back', onclick: async () => { const z = new JSZip(); let k = 0; for (const { m, n, art } of files) { const x = await MailFiles.get(m.ordner, n); if (x) { z.file(`${artLabel(art).replace(' / ', '_')}/${m.datum ? isoDate(m.datum) : ''}_${n.split('/').pop()}`, x.blob); k++; } } if (!k) { toast('Keine Anhänge auf diesem Gerät.'); return; } await saveFile(safeSeg(f) + '_Anhaenge.zip', () => z.generateAsync({ type: 'blob' })); } }, `⬇ Alle Anhänge von ${f} als ZIP`));
+    inner.append(el('div', { class: 'small', style: 'font-weight:600;margin-top:6px' }, '✉️ Mails'), el('div', { class: 'list' }, ms.map(m => mailRow(m, () => go('mails', { open: m.row, von: f })))));
+    det.append(inner); box.append(det);
+  }
+  return box;
+}
 function roomMailCard(nr) {
   const ms = mailsForRoom(nr); if (!ms.length) return null;
   const chg = ms.filter(m => m.aenderung);
@@ -3447,16 +3551,17 @@ async function odSave(retry = true) {
   if (!(await odAccess())) { await odLogin('save'); return null; }
   try {
     const base = await odBase(); toast('Speichere ins OneDrive …', 4000);
+    try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     await odPut(base, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
-    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: `${f.ordner}/${f.name}`, blob: f.blob }))];
+    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: `${f.ordner}/${f.name}`, blob: f.blob })), ...(await sortedJobs(mf))];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
     let n = 0, i = 0;
     for (const [d, js] of Object.entries(dirs)) {
       const have = await odList(base, d);
       for (const j of js) { i++; if (have.has(j.rel.split('/').pop())) continue; if (await odPut(base, j.rel, j.blob, false)) n++; if (n && n % 10 === 0) toast(`OneDrive: ${n} Dateien hochgeladen …`, 3000); }
     }
-    ps.mailFiles = mf; await markExported(ps);
+    for (const f of mf) f.sorted = true; ps.mailFiles = mf; await markExported(ps);
     const cp = (await IDB.photos()).filter(p => p.copy).length;
     toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓`, 6000);
     return true;

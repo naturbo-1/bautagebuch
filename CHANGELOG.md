@@ -1,0 +1,28 @@
+# Änderungen
+
+Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
+
+## 3.0 (11.12.2026)
+Stand zum Baustart KW 51. Alles zusammen geprüft.
+
+- **Mails sortiert ablegen:** Beim 💾 kommt alles in den Projektordner bzw. ins OneDrive:
+  `Mails/` (alle, nach Datum, mit Original-Mail), `Mails_nach_Firma/<Firma>/` und
+  `Anhaenge_sortiert/<Art>/` (Lieferscheine, Rechnungen, Angebote/Aufträge, Pläne, Protokolle, Termine, Fotos, Dokumente).
+- **Excel, Blatt Mails:** Spalte Q öffnet den Mail-Ordner, Spalte R alle Mails der Firma.
+- **Mails, Reiter „Nach Firma + Anhänge“:** Anhänge je Firma nach Art, direkt zum Öffnen, ZIP je Firma.
+- **Mails → Räume:** Punkte aus einer Mail mit Vorschau in die Räume übernehmen, nichts doppelt.
+- **Mail-Verlauf:** Netzbild „wer schreibt wem“ und Postfach nach KW. „KI liest alle Mails“.
+- **Anlieferung:** Lieferschein fotografieren, Lieferant, Menge, LS-Nr., Lagerort, Schäden. Eigenes Blatt in der Excel.
+- **Unvollständig speichern:** Speichern geht immer. Erst mit allen Angaben gilt ein Eintrag als „abgeschlossen“.
+  Unter „Bisher in diesem Raum“ steht der ganze Eintrag; was fehlt, nur klein und grau.
+- **Sicherheit:** Sicherung nach jedem Eintrag (🛟, letzte 10), alte Excel in `_Sicherungen/` (letzte 15),
+  Handänderungen in der Excel werden übernommen statt überschrieben.
+- **Bericht:** A3/A4 quer, Kompakt/Komplett, Auswahl von Inhalt, Fotos, Mails und Räumen, Seitenschätzung.
+- **Lautsprecher** 🔇/🔈: Die App spricht nur, wenn man es will.
+- Freigabe entziehen, Raumansicht am PC, sichere Dateinamen für OneDrive.
+
+## 2.0 (08.12.2026)
+Raumansicht im goldenen Schnitt, Modi Geführt/Frei/Einzeln, Foto-Notizen, Abgleich mit dem Ordner.
+
+## 1.x (03.–08.12.2026)
+Aufbau: Excel als Basis, Fotos, Protokolle, Bauzeitenplan, Mails, Ordner/OneDrive-Speichern.

@@ -303,7 +303,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.0.1 (11.12.2026)';
+const APP_VERSION = '3.0.2 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2179,6 +2179,11 @@ async function autoSave() {
   } catch (e) { console.warn('autoSave', e); }
 }
 async function saveToFolder(choose) {
+  // nie zweimal gleichzeitig speichern (z. B. 💾 doppelt gedrückt oder Auto-Speichern läuft noch)
+  if (S.saving) { toast('Speichern läuft schon, bitte kurz warten …', 4000); return null; }
+  S.saving = true; try { return await saveToFolderRun(choose); } finally { S.saving = false; }
+}
+async function saveToFolderRun(choose) {
   if (!window.showDirectoryPicker) { toast(noFolderText(), 9000); return false; }
   let dir = choose ? null : await IDB.get('saveDir');
   try {
@@ -2229,13 +2234,15 @@ async function saveToFolder(choose) {
     LS.set('mailLayout', 2); }
   // zusätzlich sortiert ablegen: Mails_nach_Firma/<Firma>/… und Anhaenge_sortiert/<Art>/…
   const sj = await sortedJobs(okMf); const sBad = new Set(); let ns = 0;
-  if (sj.length > 20) toast(`Sortiere ${sj.length} Mail-Dateien in „Mails_nach_Firma“ und „Anhaenge_sortiert“ …`, 6000);
-  for (const j of sj) { try { if (await writePath(dir, j.rel, j.blob, false)) ns++; } catch (e) { sBad.add(j.f); bad.push(j.rel.split('/').pop()); } }
+  // Hinweis zählt DATEIEN (Anhänge + Original-Mail, je Kopie nach Firma und nach Art), nicht Mails
+  let ji = 0;
+  for (const j of sj) { ji++; if (sj.length > 20 && (ji === 1 || ji % 25 === 0)) toast(`Sortiere Mail-Anhänge in die Ordner: Datei ${ji} von ${sj.length} (keine doppelten Mails, nur Kopien je Firma und Art)`, 8000);
+    try { if (await writePath(dir, j.rel, j.blob, false)) ns++; } catch (e) { sBad.add(j.f); bad.push(j.rel.split('/').pop()); } }
   for (const f of okMf) if (!sBad.has(f) && sj.some(j => j.f === f)) f.sorted = true;
   const badSet = new Set(bad); const okPs = ps.filter(p => !badSet.has(p.name)); okPs.mailFiles = okMf; await markExported(okPs);
   LS.set('saveDirName', dir.name);
   const cp = (await IDB.photos()).filter(p => p.copy).length;
-  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''} ✓${bad.length ? ` · ${bad.length} Datei${bad.length > 1 ? 'en' : ''} ging${bad.length > 1 ? 'en' : ''} nicht (Name zu lang oder Ordner gesperrt): ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ' …' : ''}` : ''}`, bad.length ? 12000 : 6000);
+  toast(`Gespeichert in „${dir.name}“: Excel, ${nf} Fotos${nm ? `, ${nm} Mail-Dateien` : ''}${ns ? `, ${ns} sortierte Kopien` : ''} ✓${bad.length ? ` · ${bad.length} Datei${bad.length > 1 ? 'en' : ''} ging${bad.length > 1 ? 'en' : ''} nicht (Name zu lang oder Ordner gesperrt): ${bad.slice(0, 3).join(', ')}${bad.length > 3 ? ' …' : ''}` : ''}`, bad.length ? 12000 : 6000);
   if (bad.length) console.warn('Nicht geschrieben:', bad);
   return true;
 }

@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.0.2 (11.12.2026)
+- Speichern läuft nie zweimal gleichzeitig (💾 doppelt gedrückt oder Auto-Speichern).
+- Klarere Anzeige beim Sortieren: „Datei 120 von 508“. Gezählt werden Dateien (Anhänge und Original-Mails, je eine Kopie nach Firma und nach Art), nicht Mails.
+
 ## 3.0.1 (11.12.2026)
 - **Fehler behoben:** 80 Mail-Dateien gingen beim 💾 nicht, weil die Pfade für Windows/OneDrive zu lang waren (über 260 Zeichen).
   Jetzt sind Ordnernamen höchstens 50 Zeichen, Dateinamen höchstens 50 bis 60, Unterordner aus ZIP-Anhängen werden flach gemacht.

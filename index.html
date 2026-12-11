@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.3 (11.12.2026)';
+const APP_VERSION = '3.1.4 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2486,9 +2486,19 @@ async function loadOriginalsFromZip(f) {
   toast('Originalfotos werden geladen …', 8000);
   try {
     const z = await JSZip.loadAsync(f); const n = await zipPhotos(z, false, true);
-    const nm = await importMailFiles(z, '', false);
+    const nm = await importMailFiles(z, '', false); const nk = await linkMarkedPhotos();
+    if (nk) toast(`${nk} markierte Fotos (Bestandsaufnahme) den Räumen zugeordnet.`, 6000);
     toast(`${n} Originalfotos geladen${nm ? `, ${nm} Mail-Dateien` : ''}. Jetzt „In Ordner speichern“.`, 7000); render();
   } catch (e) { toast('Konnte das Paket nicht lesen: ' + e.message, 6000); }
+}
+// Markierte Fotos aus Lukas' Raum-Excels (<Raumordner>_JJJJ-MM-TT_markiert_N.jpg): an den ersten Eintrag des Raums hängen, wenn noch nirgends eingetragen
+async function linkMarkedPhotos() {
+  const B = S.book; if (!B) return 0; const used = usedPhotoNames(); let n = 0;
+  for (const p of await IDB.photos()) { if (!/_markiert_\d+\.\w+$/i.test(p.name) || used.has(p.name)) continue;
+    const r = S.model.raeume.find(x => p.folder === 'Fotos_' + safeName(x.ordner) || p.name.startsWith(safeName(x.ordner) + '_')); if (!r) continue;
+    let row = null, best = Infinity; for (let i = 5; i <= 504; i++) if (B.str('Bautagebuch', 'D' + i) === r.nr) { const a = B.get('Bautagebuch', 'A' + i); if (typeof a === 'number' && a < best) { best = a; row = i; } }
+    if (!row) continue; B.set('Bautagebuch', 'N' + row, [B.str('Bautagebuch', 'N' + row), p.name].filter(Boolean).join('\n')); used.add(p.name); n++; }
+  if (n) await commit(`${n} markierte Fotos zugeordnet`); return n;
 }
 function origButton() {
   const inp = el('input', { type: 'file', accept: '.zip,application/zip', class: 'hidden', onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (f) await loadOriginalsFromZip(f); } });
@@ -2565,6 +2575,7 @@ async function loadFromFolder(choose) {
   toast('Lade Excel und Fotos aus „' + dir.name + '“ …', 8000);
   const n = await loadFolderPhotos(dir);
   { const buf = await x.arrayBuffer(); LS.set('syncHash', await bytesHash(buf)); await openBook(buf, x.name, true); } LS.set('syncMtime', x.lastModified);
+  try { await linkMarkedPhotos(); } catch (e) { }
   const ls = lastSavedText(); toast(`Geladen aus „${dir.name}“: ${x.name}${ls ? ` · zuletzt gespeichert ${ls}` : ''}${n ? ` · ${n} neue Fotos` : ''}`, 8000);
   return true;
 }
@@ -4159,17 +4170,29 @@ async function buildWeekPdf(D, o) {
 
   // Offene Punkte je Raum: alle Probleme/Mängel und Foto-Notizen aus dem Bautagebuch (auch frühere, z. B. Bestandsaufnahme), Räume dieser Woche
   if (o.punkte !== false) {
-    const B = S.book; const rooms = [...new Set(D.entries.map(e => e.raum))]; const body = [];
+    const B = S.book; const rooms = [...new Set(D.entries.map(e => e.raum))]; const blocks = [];
     for (const nr of rooms) { const items = []; const seen = new Set();
       for (let r = 504; r >= 5; r--) { if (B.str('Bautagebuch', 'D' + r) !== nr) continue; const a = B.get('Bautagebuch', 'A' + r); const dt = typeof a === 'number' ? fmtDate(serialDate(a)) : '';
         const add = (t, art) => { t = String(t || '').trim(); if (!t || noProb(t)) return; const k = t.replace(/\s+/g, ' ').toLowerCase(); if (seen.has(k)) return; seen.add(k); items.push([dt, art, t]); };
         add(B.str('Bautagebuch', 'M' + r), 'Problem / Mangel');
         for (const l of B.str('Bautagebuch', 'Q' + r).split(/\n+/)) add(l.replace(/^.+?\.\w{3,4}:\s*/, ''), 'Notiz zum Foto'); }
       if (!items.length) continue;
-      body.push([{ content: `Raum ${nr}`, colSpan: 3, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }]);
-      for (const [dt, art, t] of items) body.push([dt, art, pdfT(t)]); }
-    if (body.length) { h2('Offene Punkte / Probleme je Raum (aus dem Bautagebuch)', 40);
-      doc.autoTable({ ...tableBase, startY: y, head: [['Erfasst am', 'Art', 'Punkt']], body, columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 32 }, 2: { textColor: [120, 25, 25] } } }); after(); }
+      blocks.push({ nr, items }); }
+    if (blocks.length) { h2('Offene Punkte / Probleme je Raum (aus dem Bautagebuch)', 40);
+      for (const bl of blocks) { if (y + 32 > H - 16) { doc.addPage(); head(); y = TOP; } // Kopfzeile nie allein unten
+        const body = [[{ content: `Raum ${bl.nr}`, colSpan: 3, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }], ...bl.items.map(([dt, art, t]) => [dt, art, pdfT(t)])];
+        doc.autoTable({ ...tableBase, startY: y, head: [['Erfasst am', 'Art', 'Punkt']], body, columnStyles: { 0: { cellWidth: 24 }, 1: { cellWidth: 32 }, 2: { textColor: [120, 25, 25] } } }); after();
+        // markierte Fotos (rote Markierungen aus der Bestandsaufnahme) direkt unter den Punkten
+        const mk = []; for (let r = 5; r <= 504; r++) if (B.str('Bautagebuch', 'D' + r) === bl.nr) for (const fn of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (/_markiert_\d+\./i.test(fn.trim())) mk.push(fn.trim());
+        mk.sort((a, b) => a.localeCompare(b, 'de', { numeric: true }));
+        if (mk.length) { const cw = (W - 2 * M - 3 * 5) / 4, ch = 46; let col = 0; y -= 3;
+          for (const fn of mk) { const p = await IDB.photo(fn); if (!p) continue; const info = await imgInfo(p.blob); if (!info) continue;
+            if (y + ch + 7 > H - 16) { doc.addPage(); head(); y = TOP; col = 0; }
+            const x = M + col * (cw + 5); const sc = Math.min(cw / info.w, ch / info.h); const iw = info.w * sc, ih = info.h * sc;
+            try { doc.addImage(new Uint8Array(await p.blob.arrayBuffer()), /png/i.test(p.blob.type) ? 'PNG' : 'JPEG', x + (cw - iw) / 2, y, iw, ih, fn, 'NONE'); } catch (er) { continue; }
+            col++; if (col === 4) { col = 0; y += ch + 5; } }
+          if (col) y += ch + 5; y += 4; }
+      } }
   }
 
   // Arbeitszeiten

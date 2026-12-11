@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.4 (11.12.2026)';
+const APP_VERSION = '3.1.5 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1681,7 +1681,7 @@ VIEWS.raum = () => {
   const pick = nr => { parkEntry(); const ds = LS.get('drafts', []) || []; const i = ds.findIndex(d => d.room === nr && (d.by || S.me) === S.me);
     if (i >= 0) { S.entry = ds.splice(i, 1)[0]; LS.set('drafts', ds); toast(`Angefangener Eintrag Raum ${nr} wieder offen.`); } else S.entry = { room: nr, start: Date.now(), by: S.me, fotos: [], data: { beteiligte: [S.me] } };
     LS.set('entry', S.entry); go('eintrag'); };
-  box.append(backBtn(), el('h1', {}, 'Welcher Raum?'));
+  box.append(backBtn(), el('h1', {}, 'Welcher Raum?'), isBoss() ? roomExcelButton() : null);
   const res = el('p', { class: 'small muted' });
   const say = el('button', { class: 'btn big block hi', onclick: () => {
     say.classList.add('live'); say.textContent = '⏹ Sag die Raumnummer …';
@@ -4360,6 +4360,172 @@ function showWB(out, name, blob, msg) {
     el('button', { class: 'btn primary', onclick: () => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { const w = window.open(url, '_blank'); if (!w) toast('Im PDF oben rechts auf das Drucker-Symbol tippen.', 6000); } } }, '🖨 Drucken'),
     el('button', { class: 'btn', onclick: () => saveFile(name, blob) }, '⬇ Herunterladen (zum Mailen)'),
     el('span', { class: 'small muted', style: 'align-self:center' }, name)), fr);
+}
+</script>
+<script>/* naturbo Bautagebuch – Raum-Excel (Bestandsaufnahme wie bei Lukas) einlesen
+   Aufbau: A1 Raumname (z. B. E1_H2_1_815_Zimmer), E1 Datum, darunter nummerierte Punkte, darunter Fotos mit roten
+   Markierungen (Rahmen, Text, Linien als Excel-Zeichnungen). Die App zeichnet jedes Foto MIT den Markierungen nach
+   (in Originalauflösung), legt es als Foto in den Raum und übernimmt die Punkte als Probleme. */
+
+const EMU_PT = 12700;
+function rxAttr(e, n, d = 0) { const v = e && e.getAttribute(n); return v == null ? d : +v; }
+function rxKids(e, local) { return e ? [...e.children].filter(c => c.localName === local) : []; }
+function rxKid(e, local) { return rxKids(e, local)[0] || null; }
+function rxDeep(e, local) { return e ? [...e.getElementsByTagName('*')].find(c => c.localName === local) || null : null; }
+function rxColor(fillEl) {
+  // <a:solidFill><a:srgbClr val="FF0000"><a:alpha val="37000"/></a:srgbClr></a:solidFill>
+  if (!fillEl) return null; const c = [...fillEl.children][0]; if (!c) return null;
+  let hex = null; if (c.localName === 'srgbClr') hex = c.getAttribute('val');
+  else if (c.localName === 'schemeClr') hex = ({ accent1: '4472C4', accent2: 'ED7D31', accent6: '70AD47', lt1: 'FFFFFF', bg1: 'FFFFFF', dk1: '000000', tx1: '000000' })[c.getAttribute('val')] || '4472C4';
+  else if (c.localName === 'prstClr') return c.getAttribute('val');
+  else if (c.localName === 'scrgbClr') hex = '000000';
+  if (!hex) return null; const a = rxKid(c, 'alpha'); const al = a ? rxAttr(a, 'val', 100000) / 100000 : 1;
+  const r = parseInt(hex.slice(0, 2), 16), g = parseInt(hex.slice(2, 4), 16), b = parseInt(hex.slice(4, 6), 16);
+  return `rgba(${r},${g},${b},${al})`;
+}
+function rxXfrm(el) { const x = rxDeep(el, 'xfrm'); if (!x) return null; const off = rxKid(x, 'off'), ext = rxKid(x, 'ext'); if (!off || !ext) return null;
+  return { x: rxAttr(off, 'x'), y: rxAttr(off, 'y'), w: rxAttr(ext, 'cx'), h: rxAttr(ext, 'cy'), rot: rxAttr(x, 'rot') / 60000, flipH: x.getAttribute('flipH') === '1', flipV: x.getAttribute('flipV') === '1' }; }
+function rxBounds(t) { // achsenparallele Hülle eines gedrehten Rechtecks (EMU)
+  const cx = t.x + t.w / 2, cy = t.y + t.h / 2, a = t.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const W = t.w * c + t.h * s, H = t.w * s + t.h * c; return { x: cx - W / 2, y: cy - H / 2, w: W, h: H }; }
+
+async function readRoomExcel(file) {
+  const z = await JSZip.loadAsync(file); const P = s => new DOMParser().parseFromString(s, 'application/xml');
+  const rd = async p => { const f = z.file(p); return f ? P(await f.async('string')) : null; };
+  const wb = await rd('xl/workbook.xml'); const wbr = await rd('xl/_rels/workbook.xml.rels');
+  if ([...wb.getElementsByTagName('*')].some(e => e.localName === 'sheet' && /^(Bautagebuch|Räume|Zugänge)$/.test(e.getAttribute('name')))) throw new Error('Das ist eine Projekt-Excel, keine Raum-Excel. Projekt-Excels öffnet man beim Start.');
+  const sh1 = [...wb.getElementsByTagName('*')].find(e => e.localName === 'sheet'); const rid = sh1.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'id') || sh1.getAttribute('r:id');
+  const rel = [...wbr.getElementsByTagName('*')].find(e => e.localName === 'Relationship' && e.getAttribute('Id') === rid);
+  const sheetPath = 'xl/' + rel.getAttribute('Target').replace(/^\/?xl\//, '').replace(/^\//, '');
+  const sst = await rd('xl/sharedStrings.xml'); const strs = sst ? [...sst.getElementsByTagName('*')].filter(e => e.localName === 'si').map(si => [...si.getElementsByTagName('*')].filter(t => t.localName === 't').map(t => t.textContent).join('')) : [];
+  const sh = await rd(sheetPath); const cells = {};
+  for (const c of [...sh.getElementsByTagName('*')].filter(e => e.localName === 'c')) { const r = c.getAttribute('r'); const t = c.getAttribute('t'); const v = rxKid(c, 'v');
+    if (t === 's' && v) cells[r] = strs[+v.textContent]; else if (t === 'inlineStr') cells[r] = c.textContent; else if (v) cells[r] = isNaN(+v.textContent) ? v.textContent : +v.textContent; }
+  const title = String(cells.A1 || '').trim();
+  const dv = Object.entries(cells).find(([r, v]) => /^[B-H]1$/.test(r) && typeof v === 'number' && v > 40000 && v < 60000);
+  const datum = dv ? serialDate(dv[1]) : new Date(file.lastModified || Date.now());
+  const punkte = []; for (let r = 2; r <= 200; r++) { const t = cells['A' + r]; if (typeof t === 'string' && t.trim() && !/^datum/i.test(t.trim())) punkte.push(t.trim()); }
+  // Zeichnung
+  const sRels = await rd(sheetPath.replace(/worksheets\/(sheet\d+\.xml)$/, 'worksheets/_rels/$1.rels'));
+  const dRel = sRels && [...sRels.getElementsByTagName('*')].find(e => e.localName === 'Relationship' && /drawing$/.test(e.getAttribute('Type')));
+  const fotos = [];
+  if (dRel) {
+    const dPath = 'xl/' + dRel.getAttribute('Target').replace(/^\.\.\//, '').replace(/^\/xl\//, '');
+    const dr = await rd(dPath); const drr = await rd(dPath.replace(/drawings\/(drawing\d+\.xml)$/, 'drawings/_rels/$1.rels'));
+    const media = {}; for (const r of [...(drr ? drr.getElementsByTagName('*') : [])].filter(e => e.localName === 'Relationship')) media[r.getAttribute('Id')] = 'xl/' + r.getAttribute('Target').replace(/^\.\.\//, '');
+    const items = [];
+    for (const an of [...dr.documentElement.children]) { // twoCellAnchor / oneCellAnchor / absoluteAnchor, in Zeichenreihenfolge
+      const els = []; const walk = n => { for (const c of [...n.children]) { if (['pic', 'sp', 'cxnSp'].includes(c.localName)) els.push(c); else if (c.localName === 'grpSp') walk(c); } }; walk(an);
+      for (const el of els) {
+        const t = rxXfrm(rxKid(el, 'spPr')); if (!t) continue; items.push({ kind: el.localName, el, t }); }
+    }
+    for (const it of items.filter(i => i.kind === 'pic')) {
+      const blip = rxDeep(it.el, 'blip'); const emb = blip && (blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') || blip.getAttribute('r:embed'));
+      const mf = media[emb] && z.file(media[emb]); if (!mf) continue;
+      const blob = new Blob([await mf.async('arraybuffer')], { type: /png$/i.test(media[emb]) ? 'image/png' : 'image/jpeg' });
+      fotos.push({ it, blob, ov: items });
+    }
+    fotos.sort((a, b) => rxBounds(a.it.t).y - rxBounds(b.it.t).y);
+  }
+  return { title, datum, punkte, fotos, file: file.name };
+}
+
+async function rxRender(f) {
+  // Foto in Originalauflösung + alle Zeichnungen, die es überdecken
+  const img = await new Promise((res, rej) => { const u = URL.createObjectURL(f.blob); const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error('Bild nicht lesbar')); im.src = u; });
+  const T = f.it.t; const s = img.naturalWidth / T.w; // Pixel je EMU
+  const bb = rxBounds(T); const cw = Math.round(bb.w * s), ch = Math.round(bb.h * s);
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch; const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cw, ch);
+  const place = t => { ctx.save(); ctx.translate((t.x + t.w / 2 - bb.x) * s, (t.y + t.h / 2 - bb.y) * s); ctx.rotate(t.rot * Math.PI / 180); ctx.scale(t.flipH ? -1 : 1, t.flipV ? -1 : 1); return [t.w * s, t.h * s]; };
+  { const [w, h] = place(T); ctx.drawImage(img, -w / 2, -h / 2, w, h); ctx.restore(); }
+  const hit = t => { const b = rxBounds(t); return b.x < bb.x + bb.w && b.x + b.w > bb.x && b.y < bb.y + bb.h && b.y + b.h > bb.y; };
+  for (const it of f.ov) {
+    if (it.kind === 'pic' || !hit(it.t)) continue;
+    const sp = rxKid(it.el, 'spPr'); const st = rxKid(it.el, 'style');
+    const [w, h] = place(it.t); const x0 = -w / 2, y0 = -h / 2;
+    // Form
+    ctx.beginPath(); const cg = rxKid(sp, 'custGeom'); const pg = rxKid(sp, 'prstGeom'); const prst = pg ? pg.getAttribute('prst') : 'rect';
+    if (cg) { for (const path of [...cg.getElementsByTagName('*')].filter(e => e.localName === 'path')) { const pw = rxAttr(path, 'w', 1) || 1, ph = rxAttr(path, 'h', 1) || 1; const X = v => x0 + v / pw * w, Y = v => y0 + v / ph * h;
+        for (const cmd of [...path.children]) { const pts = [...cmd.children].filter(e => e.localName === 'pt').map(p => [X(rxAttr(p, 'x')), Y(rxAttr(p, 'y'))]);
+          if (cmd.localName === 'moveTo') ctx.moveTo(...pts[0]); else if (cmd.localName === 'lnTo') ctx.lineTo(...pts[0]); else if (cmd.localName === 'cubicBezTo' && pts.length === 3) ctx.bezierCurveTo(...pts[0], ...pts[1], ...pts[2]); else if (cmd.localName === 'quadBezTo' && pts.length === 2) ctx.quadraticCurveTo(...pts[0], ...pts[1]); else if (cmd.localName === 'close') ctx.closePath(); } } }
+    else if (/^(line|straightConnector1|bentConnector\d|curvedConnector\d)$/.test(prst) || it.kind === 'cxnSp') { ctx.moveTo(x0, y0); ctx.lineTo(x0 + w, y0 + h); }
+    else if (prst === 'ellipse') ctx.ellipse(0, 0, Math.abs(w / 2), Math.abs(h / 2), 0, 0, Math.PI * 2);
+    else if (prst === 'roundRect') { const r = Math.min(Math.abs(w), Math.abs(h)) * 0.16; ctx.roundRect ? ctx.roundRect(x0, y0, w, h, r) : ctx.rect(x0, y0, w, h); }
+    else ctx.rect(x0, y0, w, h);
+    const line = /^(line|straightConnector1)/.test(prst) || it.kind === 'cxnSp';
+    // Füllung
+    let fill = null; if (rxKid(sp, 'noFill')) fill = null; else if (rxKid(sp, 'solidFill')) fill = rxColor(rxKid(sp, 'solidFill')); else if (!line && st && rxAttr(rxKid(st, 'fillRef'), 'idx') > 0 && !cg) fill = 'rgba(68,114,196,1)';
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    // Linie
+    const ln = rxKid(sp, 'ln'); let stroke = null, lw = 12700;
+    if (ln) { if (!rxKid(ln, 'noFill')) stroke = rxColor(rxKid(ln, 'solidFill')) || (st && rxAttr(rxKid(st, 'lnRef'), 'idx') > 0 ? 'rgba(47,82,143,1)' : null); lw = rxAttr(ln, 'w', 12700) || 12700; }
+    else if (st && rxAttr(rxKid(st, 'lnRef'), 'idx') > 0) stroke = 'rgba(47,82,143,1)';
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1, lw * s); ctx.lineJoin = 'round'; ctx.stroke(); }
+    // Text
+    const tx = rxKid(it.el, 'txBody'); if (tx) {
+      const bp = rxKid(tx, 'bodyPr'); const li = rxAttr(bp, 'lIns', 91440) * s, ri = rxAttr(bp, 'rIns', 91440) * s, ti = rxAttr(bp, 'tIns', 45720) * s, bi = rxAttr(bp, 'bIns', 45720) * s;
+      const anchor = (bp && bp.getAttribute('anchor')) || 't'; const maxW = Math.abs(w) - li - ri; const lines = [];
+      for (const p of rxKids(tx, 'p')) { const algn = (rxKid(p, 'pPr') && rxKid(p, 'pPr').getAttribute('algn')) || 'l'; const runs = rxKids(p, 'r'); if (!runs.length) continue;
+        const rp = rxKid(runs[0], 'rPr'); const pt = rxAttr(rp, 'sz', 1100) / 100; const px = pt * EMU_PT * s;
+        const fr = st && rxKid(st, 'fontRef'); const fsc = fr && rxKid(fr, 'schemeClr');
+        const col = rxColor(rp && rxKid(rp, 'solidFill')) || (fsc && /^(lt1|bg1)$/.test(fsc.getAttribute('val')) ? '#fff' : '#000');
+        ctx.font = `${rp && rp.getAttribute('i') === '1' ? 'italic ' : ''}${rp && rp.getAttribute('b') === '1' ? 'bold ' : ''}${px}px Calibri, Carlito, Arial, sans-serif`;
+        const text = runs.map(r => rxKid(r, 't')?.textContent || '').join('');
+        let cur = ''; for (const wd of text.split(/\s+/)) { const tryS = cur ? cur + ' ' + wd : wd; if (ctx.measureText(tryS).width > maxW && cur) { lines.push({ t: cur, font: ctx.font, col, px, algn }); cur = wd; } else cur = tryS; }
+        if (cur) lines.push({ t: cur, font: ctx.font, col, px, algn }); }
+      const lh = l => l.px * 1.2; const total = lines.reduce((a, l) => a + lh(l), 0);
+      let y = anchor === 'ctr' ? -total / 2 : anchor === 'b' ? h / 2 - bi - total : y0 + ti;
+      ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip(); ctx.textBaseline = 'top';
+      for (const l of lines) { ctx.font = l.font; ctx.fillStyle = l.col; const tw = ctx.measureText(l.t).width; const x = l.algn === 'ctr' ? -tw / 2 : l.algn === 'r' ? w / 2 - ri - tw : x0 + li; ctx.fillText(l.t, x, y + l.px * 0.1); y += lh(l); }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+  return await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
+}
+
+function rxFindRoom(title, fname) {
+  const rs = S.model.raeume; const n = s => norm(String(s)).replace(/[^a-z0-9]+/g, '_');
+  for (const src of [title, fname.replace(/\.xlsx?$/i, '')]) { const t = n(src); if (!t) continue;
+    let r = rs.find(x => n(x.ordner) === t) || rs.find(x => t.includes(n(x.ordner)) && n(x.ordner).length > 3);
+    if (r) return r;
+    const hits = rs.filter(x => new RegExp(`(^|_)${n(x.nr)}(_|$)`).test(t)); if (hits.length) return hits.sort((a, b) => b.nr.length - a.nr.length)[0]; }
+  return null;
+}
+
+async function importRoomExcels(files) {
+  const B = S.book; const done = [];
+  for (const file of files) {
+    let R; try { R = await readRoomExcel(file); } catch (e) { toast(`${file.name}: ${e.message}`, 8000); continue; }
+    let room = rxFindRoom(R.title, file.name);
+    if (!room) room = await new Promise(res => roomPicker(`Welcher Raum ist „${R.title || file.name}“?`, nr => res(roomObj(nr))));
+    if (!room) continue;
+    toast(`${room.nr}: ${R.fotos.length} Fotos mit Markierungen werden gezeichnet …`, 6000);
+    const ds = isoDate(R.datum); const folder = 'Fotos_' + safeName(room.ordner); const names = [];
+    for (let i = 0; i < R.fotos.length; i++) {
+      try { const blob = await rxRender(R.fotos[i]); const name = `${safeName(room.ordner)}_${ds}_markiert_${i + 1}.jpg`;
+        await IDB.putPhoto({ name, blob, folder, room: room.nr, taken: R.datum.getTime(), by: S.me || '', exported: false }); names.push(name); }
+      catch (e) { console.warn('Raum-Excel Foto', e); }
+    }
+    // Zeile: vorhandener Eintrag des Raums (±3 Tage, nicht aus Mail), sonst neu
+    const ser = dateSerial(R.datum); let row = null;
+    for (let r = 5; r <= 504; r++) { if (B.str('Bautagebuch', 'D' + r) !== room.nr) continue; const a = B.get('Bautagebuch', 'A' + r); if (typeof a === 'number' && Math.abs(a - ser) <= 3 && !/^aus mail/i.test(B.str('Bautagebuch', 'R' + r))) { row = r; break; } }
+    const pts = R.punkte.join('\n');
+    if (row) { const have = B.str('Bautagebuch', 'N' + row).split(/\n+/).map(x => x.trim()).filter(Boolean);
+      B.set('Bautagebuch', 'N' + row, [...new Set([...have, ...names])].join('\n'));
+      const m = B.str('Bautagebuch', 'M' + row); if (pts && !m) B.set('Bautagebuch', 'M' + row, pts);
+ /* stehen schon Punkte drin, bleiben sie (kein Doppel) */ }
+    else { row = B.nextFree('Bautagebuch', 'A', 5, 504); if (!row) { toast('Bautagebuch ist voll.'); break; }
+      B.setRow('Bautagebuch', row, { A: ser, D: room.nr, E: S.me || '', F: 'Bestandsaufnahme (Raum-Excel)', G: `Raum-Excel „${file.name}“ übernommen, ${names.length} markierte Fotos.`, M: pts, N: names.join('\n'), O: `Bestandsaufnahme Raum ${room.nr}: ${R.punkte.length} Punkte, ${names.length} markierte Fotos.`, R: 'aus Raum-Excel', S: file.name }); }
+    done.push({ room: room.nr, p: R.punkte.length, f: names.length, row });
+  }
+  if (done.length) { await commit(`Raum-Excel übernommen: ${done.map(d => d.room).join(', ')}`); autoSave(); }
+  return done;
+}
+function roomExcelButton() {
+  const inp = el('input', { type: 'file', multiple: true, accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
+    const d = await importRoomExcels(fs); if (d.length) { toast(`✓ Übernommen: ${d.map(x => `Raum ${x.room} (${x.p} Punkte, ${x.f} Fotos)`).join(' · ')}`, 10000); render(); } } });
+  return el('div', {}, inp, el('button', { class: 'btn block', onclick: () => inp.click() }, '📥 Raum-Excel mit markierten Fotos hochladen (Bestandsaufnahme)'));
 }
 </script>
 </body></html>

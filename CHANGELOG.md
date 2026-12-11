@@ -2,6 +2,12 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1.5 (11.12.2026)
+- **Raum-Excel hochladen** (Bestandsaufnahme wie bei Lukas: Raumname, Datum, nummerierte Punkte, Fotos mit roten Markierungen):
+  „Bautagebuch“ → „📥 Raum-Excel mit markierten Fotos hochladen“, mehrere Dateien auf einmal.
+  Die App zeichnet jedes Foto **mit** den Markierungen (Rahmen, Text, Flächen) in Originalauflösung nach, legt es im richtigen Raum ab (`<Raum>_<Datum>_markiert_N.jpg`) und hängt es an den Eintrag der Bestandsaufnahme.
+  Gibt es keinen Eintrag, legt sie einen an, mit den Punkten als Probleme. Zweimal hochladen macht nichts doppelt.
+
 ## 3.1.4 (11.12.2026)
 - Wochenbericht: Unter „Offene Punkte je Raum“ stehen jetzt auch die **markierten Fotos** aus der Bestandsaufnahme (Lukas' Raum-Excels mit den roten Markierungen), direkt unter den Punkten.
 - Markierte Fotos (`…_markiert_N.jpg`) aus einem ZIP oder dem Projektordner werden automatisch dem ersten Eintrag des Raums zugeordnet.

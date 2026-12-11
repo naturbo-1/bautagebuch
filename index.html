@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1 (11.12.2026)';
+const APP_VERSION = '3.1.1 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1300,9 +1300,23 @@ async function quickSave(e) {
     else if (odReady()) { r = await odSave(); if (r === null) return; }
     if (r === false && window.showDirectoryPicker && !hasDir) { r = await saveToFolder(false); if (r === null) return; }
     if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
-    if (r === false) await savePackageZip();
+    if (r === false) { if (window.showDirectoryPicker) askFolder(); else await savePackageZip(); } // nie still in Downloads
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
   finally { render(); }
+}
+async function askFolder() {
+  // Nach dem Neuladen gibt Chrome/Edge den gemerkten Ordner erst nach einem Klick wieder frei. Darum fragen statt in Downloads speichern.
+  const name = LS.get('saveDirName', '') || '00_Bautagebuch'; const dir = await IDB.get('saveDir');
+  const close = () => ov.remove();
+  const go2 = async choose => { close(); const r = await saveToFolder(choose); if (r === false) toast('Ordner ging nicht. Bitte die App in Chrome oder Edge am PC öffnen.', 8000); render(); };
+  const ov = el('div', { class: 'lightbox', style: 'overflow:auto', onclick: close }, el('div', { class: 'card stack', style: 'max-width:560px;margin:60px auto;text-align:left', onclick: e => e.stopPropagation() },
+    el('h2', { style: 'margin:0' }, dir ? `Ordner „${name}“ wieder freigeben?` : 'In welchen Ordner speichern?'),
+    el('p', { class: 'small muted', style: 'margin:0' }, dir ? 'Nach dem Neuladen fragt der Browser einmal nach. Danach speichert 💾 wieder direkt dorthin.' : 'Bitte den Projektordner im OneDrive wählen (00_Bautagebuch).'),
+    el('button', { class: 'btn primary big block', onclick: () => go2(!dir) }, dir ? `📁 Ja, „${name}“ freigeben und speichern` : '📁 Ordner wählen und speichern'),
+    dir ? el('button', { class: 'btn block', onclick: () => go2(true) }, 'Anderen Ordner wählen') : null,
+    el('button', { class: 'back', onclick: async () => { close(); await savePackageZip(); } }, 'Nur als ZIP in Downloads speichern'),
+    el('button', { class: 'back', onclick: close }, 'Abbrechen')));
+  document.body.append(ov);
 }
 async function quickShare(e) {
   // Kompletter Planstand: Excel + alle Originalfotos + alle Mail-Anhänge als ein ZIP.
@@ -2575,7 +2589,7 @@ async function saveToFolderRun(choose) {
     if (dir && (await dir.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') dir = null;
   } catch (e) { dir = null; }
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); } }
-  catch (e) { if (e.name === 'AbortError') return null; toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome öffnen. Ich speichere als ZIP.', 7000); return false; }
+  catch (e) { if (e.name === 'AbortError') return null; if (e.name !== 'SecurityError' && e.name !== 'NotAllowedError') toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome oder Edge öffnen.', 7000); return false; }
   // Hat inzwischen jemand anderes in den Ordner gespeichert? Dann zuerst dessen Stand übernehmen, nichts überschreiben.
   const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); try { await mergeFolderFile(dir, nw.file); } catch (e) { console.warn(e); } }
   toast('Speichere in „' + dir.name + '“ …', 4000);
@@ -2643,8 +2657,8 @@ VIEWS.export = () => {
       el('p', { class: 'small muted', style: 'margin:0' }, 'Excel wird im OneDrive-Ordner ersetzt, neue Fotos und Mail-Anhänge kommen in ihre Unterordner. Geht auch am Handy.')) : null,
     !window.showDirectoryPicker ? el('div', { class: 'alert warn' }, noFolderText()) : null,
     window.showDirectoryPicker ? el('div', { class: 'card stack' },
-      el('button', { class: 'btn primary big block', onclick: async e => { e.target.disabled = true; try { const r = await saveToFolder(false); if (r === false) await zipSave(); } finally { e.target.disabled = false; render(); } } }, dn ? `📁 In Ordner „${dn}“ speichern` : '📁 In Ordner speichern (Ordner wählen)'),
-      dn ? el('button', { class: 'back', onclick: async () => { const r = await saveToFolder(true); if (r === false) await zipSave(); render(); } }, 'Anderen Ordner wählen') : null,
+      el('button', { class: 'btn primary big block', onclick: async e => { e.target.disabled = true; try { const r = await saveToFolder(false); if (r === false) askFolder(); } finally { e.target.disabled = false; render(); } } }, dn ? `📁 In Ordner „${dn}“ speichern` : '📁 In Ordner speichern (Ordner wählen)'),
+      dn ? el('button', { class: 'back', onclick: async () => { const r = await saveToFolder(true); if (r === false) askFolder(); render(); } }, 'Anderen Ordner wählen') : null,
       el('p', { class: 'small muted', style: 'margin:0' }, 'Die Excel wird im Ordner ersetzt. Neue Fotos kommen in die Raumordner „Fotos_…“, Mail-Anhänge in „Mails/…“. Vorhandene Dateien bleiben. Am besten deinen Projektordner im OneDrive wählen.')) : null,
     el('button', { class: 'btn ' + (window.showDirectoryPicker || odReady() ? '' : 'primary ') + 'big block', onclick: async e => {
       e.target.disabled = true; try { await savePackageZip(); } finally { e.target.disabled = false; }

@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1.1 (11.12.2026)
+- Fehler behoben: Nach dem Neuladen speicherte 💾 manchmal still als ZIP in Downloads, weil der Browser die Ordnerfreigabe neu wollte.
+  Jetzt fragt die App: „Ordner 00_Bautagebuch wieder freigeben?“ Ein Klick, dann geht es wieder direkt in den Ordner. ZIP nur noch, wenn man es ausdrücklich wählt.
+
 ## 3.1 (11.12.2026)
 - **Neu: 📄 Wochenbericht zum Einreichen** (Kachel auf der Startseite und unter PDF / Bericht).
   PDF im Format A4 quer in naturbo-Optik. Inhalt: KW und Zeitraum, Projektdaten, Wochenübersicht, Tagesberichte je Raum, Probleme.

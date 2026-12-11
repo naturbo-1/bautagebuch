@@ -2,6 +2,11 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.0.4 (11.12.2026)
+- **Die App löscht nie mehr selbst im Projektordner.** In 3.0.1 hat sie alte, zu lange Mail-Ordner entfernt, darauf hat OneDrive „399 Elemente löschen?“ gefragt. Mit „Beibehalten“ ging nichts verloren.
+- Logos, Mail-Footer und Signaturbilder (z. B. Dobler_MailFooter…, image001.png) werden nicht mehr als Anhänge abgelegt und nicht mehr angezeigt.
+- Speichern & Teilen → „ⓘ Aufräumen: doppelte Mail-Ordner“ zeigt die alten Doppel. Löschen kann man sie selbst im Explorer, oder man lässt sie liegen.
+
 ## 3.0.3 (11.12.2026)
 - Fehler behoben: Beim 💾 wurde jedes Mal alles neu sortiert, wenn auch nur eine Datei nicht ging. Jetzt wird jede Datei einmal abgelegt, danach speichert 💾 nur Neues (meist nur die Excel).
 

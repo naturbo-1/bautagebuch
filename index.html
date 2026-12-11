@@ -303,7 +303,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.0.3 (11.12.2026)';
+const APP_VERSION = '3.0.4 (11.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2224,14 +2224,9 @@ async function saveToFolderRun(choose) {
   LS.set('trash', left);
   const mf = await MailFiles.all(); let nm = 0;
   const okMf = [];
-  // 3.0.1: kürzere Pfade. Einmalig die alten (zu langen) Mail-Ordner der App aufräumen und neu sortieren.
-  const relayout = (LS.get('mailLayout', 1) || 1) < 2;
-  if (relayout) { for (const f of mf) f.sorted = false; for (const k of ['Mails_nach_Firma', 'Anhaenge_sortiert']) { try { await dir.removeEntry(k, { recursive: true }); } catch (e) { } } }
-  for (const f of mf) { try { if (await writePath(dir, diskRel(f), f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(diskFile(f.name)); } }
-  if (relayout) { // alte lange Ordner nur dort löschen, wo alle Dateien der Mail neu geschrieben sind. Nur EINMAL (auch wenn einzelne Dateien nicht gingen).
-    try { const md = await dir.getDirectoryHandle('Mails'); const okSet = new Set(okMf); const byO = {}; for (const f of mf) (byO[f.ordner] = byO[f.ordner] || []).push(f);
-      for (const [o, fs] of Object.entries(byO)) { const old = safeSeg(String(o).split('/').pop()); if (old === diskMailDir(o).slice(6) || !fs.every(f => okSet.has(f))) continue; try { await md.removeEntry(old, { recursive: true }); } catch (e) { } } } catch (e) { }
-    LS.set('mailLayout', 2); }
+  // Die App LÖSCHT NIE selbst im Ordner (OneDrive fragt sonst „Elemente löschen?“). Alte Ordner räumt man, wenn gewünscht, selbst weg.
+  if ((LS.get('mailLayout', 1) || 1) < 2) { for (const f of mf) f.sorted = false; LS.set('mailLayout', 2); }
+  for (const f of mf) { if (isSigImg(f.name, f.blob?.size)) { okMf.push(f); continue; } try { if (await writePath(dir, diskRel(f), f.blob, false)) nm++; okMf.push(f); } catch (e) { bad.push(diskFile(f.name)); } }
   // zusätzlich sortiert ablegen: Mails_nach_Firma/<Firma>/… und Anhaenge_sortiert/<Art>/…
   const sj = await sortedJobs(okMf); const sBad = new Set(); let ns = 0;
   // Hinweis zählt DATEIEN (Anhänge + Original-Mail, je Kopie nach Firma und nach Art), nicht Mails
@@ -2271,6 +2266,7 @@ VIEWS.export = () => {
     el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
   box.append(snapsCard());
+  if (window.showDirectoryPicker && LS.get('saveDirName', '')) box.append(oldDirsCard());
   if (navigator.canShare) box.append(el('button', { class: 'btn big block', onclick: async () => {
     try {
       const { blob, ps } = await buildPackage(false);
@@ -2691,6 +2687,19 @@ function mergeButton() {
 }
 
 /* ---------- Sicherungen auf diesem Gerät: anschauen und zurückholen (wird zusammengeführt, nichts geht verloren) ---------- */
+function oldDirsCard() {
+  // Doppelte alte Mail-Ordner (lange Namen von vor 3.0.1) nur ANZEIGEN. Löschen macht man selbst im Explorer, die App löscht nie.
+  const out = el('div', { class: 'stack' });
+  const btn = el('button', { class: 'back', onclick: async () => {
+    const dir = await IDB.get('saveDir'); if (!dir || (await dir.requestPermission({ mode: 'readwrite' })) !== 'granted') return;
+    const keep = new Set((await MailFiles.all()).map(f => diskMailDir(f.ordner).slice(6))); const old = [];
+    try { const md = await dir.getDirectoryHandle('Mails'); for await (const [k, h] of md.entries()) if (h.kind === 'directory' && !keep.has(k)) old.push(k); } catch (e) { }
+    out.textContent = '';
+    out.append(old.length ? el('div', { class: 'small' }, el('b', {}, `${old.length} alte Mail-Ordner sind doppelt`), ' (lange Namen von früher, dieselben Mails liegen in den neuen, kürzeren Ordnern). Du kannst sie im Explorer im Ordner „Mails“ löschen oder einfach liegen lassen. Die App löscht selbst nichts.', el('ul', { style: 'max-height:200px;overflow:auto' }, old.map(n => el('li', {}, n)))) : el('p', { class: 'small' }, '✓ Keine doppelten alten Mail-Ordner.'),
+      el('button', { class: 'back', onclick: async () => { for (const f of await MailFiles.all()) await MailFiles.put(f.ordner, f.name, f.blob, f.exported, false); toast('Beim nächsten 💾 werden „Mails_nach_Firma“ und „Anhaenge_sortiert“ neu befüllt (nur Fehlendes).', 7000); } }, 'Sortierte Ordner beim nächsten 💾 ergänzen'));
+  } }, '🔍 Doppelte alte Mail-Ordner suchen');
+  return infoTip('Aufräumen: doppelte Mail-Ordner', el('div', { class: 'stack' }, btn, out));
+}
 function snapsCard() {
   const d = el('details', { class: 'card' }, el('summary', {}, el('b', {}, '🛟 Sicherungen auf diesem Gerät')));
   d.addEventListener('toggle', async () => {
@@ -3011,7 +3020,7 @@ function readMails(B) {
     const d = B.get('Mails', 'A' + r);
     out.push({ row: r, datum: typeof d === 'number' ? serialDate(d) : (d ? new Date(String(d).replace(' ', 'T')) : null), von: B.str('Mails', 'B' + r), firma: B.str('Mails', 'C' + r), mail: B.str('Mails', 'D' + r), betreff,
       kurz: B.str('Mails', 'F' + r), raeume: B.str('Mails', 'G' + r).split(/[,;]+/).map(x => x.trim()).filter(Boolean), aenderung: /^(ja|x|!|1)/i.test(B.str('Mails', 'H' + r)), ordner,
-      anh: B.str('Mails', 'J' + r).split(/\n+/).map(x => x.trim()).filter(Boolean), by: B.str('Mails', 'K' + r), text: B.str('Mails', 'L' + r),
+      anh: B.str('Mails', 'J' + r).split(/\n+/).map(x => x.trim()).filter(Boolean).filter(x => !isSigImg(x)), by: B.str('Mails', 'K' + r), text: B.str('Mails', 'L' + r),
       an: splitNames(B.str('Mails', 'N' + r)), cc: splitNames(B.str('Mails', 'O' + r)), thema: B.str('Mails', 'P' + r), links: B.str('Mails', 'M' + r).split(/\n+/).map(x => x.split(' | ')).filter(x => x.length >= 3).map(([label, name, url]) => ({ label, name, url })) });
   }
   return out.sort((a, b) => (b.datum || 0) - (a.datum || 0));
@@ -3044,6 +3053,12 @@ async function importMailFiles(z, xlsxPath, exported) {
    Mails_nach_Firma/<Firma>/<Ordner>/  dieselben Mails, nach Firma sortiert
    Anhaenge_sortiert/<Art>/<Datum_Firma_Datei>   alle Anhänge nach Art (Lieferscheine, Pläne, …) */
 const ORIG_MAIL = '00_Mail_original.';
+// Logos, Footer und Signaturbilder aus Mails sind keine Anhänge (z. B. Dobler_MailFooter_354-156.jpg, image001.png)
+function isSigImg(name, size) {
+  const n = String(name).split('/').pop(); if (!/\.(png|jpe?g|gif|bmp|emz|wmz)$/i.test(n)) return false;
+  if (/footer|signatur|signature|logo|banner|^image\d{3}\.|^outlook|facebook|linkedin|instagram|xing|twitter|youtube|icon|zertifikat_klein|^~wrd/i.test(n)) return true;
+  return size != null && size < 25000;
+}
 function isOrigMail(n) { return String(n).startsWith(ORIG_MAIL); }
 const ANH_ARTEN = ['Lieferscheine', 'Rechnungen', 'Angebote_Auftraege', 'Plaene', 'Protokolle', 'Termine', 'Fotos', 'Dokumente'];
 function anhArt(name, m) {
@@ -3088,7 +3103,7 @@ function mailLinksUpdate(B) {
 async function sortedJobs(mf) {
   // Dateien, die noch nicht sortiert abgelegt sind
   const byOrd = {}; for (const m of readMails(S.book)) byOrd[m.ordner] = m;
-  const jobs = []; for (const f of mf) { if (f.sorted) continue; const m = byOrd[f.ordner]; if (!m) continue; for (const rel of sortedPaths(f, m)) jobs.push({ rel, blob: f.blob, f }); }
+  const jobs = []; for (const f of mf) { if (f.sorted || isSigImg(f.name, f.blob?.size)) continue; const m = byOrd[f.ordner]; if (!m) continue; for (const rel of sortedPaths(f, m)) jobs.push({ rel, blob: f.blob, f }); }
   return jobs;
 }
 
@@ -3104,7 +3119,7 @@ async function attachMailFiles(files) {
       else { toast(f.name + ': nur .msg (Outlook) oder .eml', 5000); continue; }
     } catch (e) { toast(f.name + ': ' + e.message, 6000); continue; }
     if (!m.date || isNaN(m.date)) m.date = f.lastModified ? new Date(f.lastModified) : new Date();
-    m.attachments = await expandZips(m.attachments);
+    m.attachments = (await expandZips(m.attachments)).filter(a => !isSigImg(a.name, a.data?.length));
     unwrapForward(m); portalInfo(m);
     const p = senderPerson(m.fromMail, m.from);
     const dom = (m.fromMail.split('@')[1] || '').split('.').slice(-2, -1)[0] || '';
@@ -3575,7 +3590,7 @@ async function odSave(retry = true) {
     try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     await odPut(base, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
-    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf))];
+    const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.filter(f => !isSigImg(f.name, f.blob?.size)).map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf))];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
     let n = 0, i = 0;
     for (const [d, js] of Object.entries(dirs)) {

@@ -710,6 +710,32 @@ async function aiText(prompt) {
   }
   throw new Error('KI ist aus.');
 }
+/* KI mit Bild (z. B. Lieferschein lesen). Bild wird dafür verkleinert, das Original bleibt unverändert. */
+async function aiVision(prompt, blob) {
+  const c = kiCfg(); if (!c.key) throw new Error('Für das Lesen von Fotos braucht es einen eigenen KI-Schlüssel (KI & Einstellungen).');
+  const small = typeof shrinkImg === 'function' ? await shrinkImg(blob, 1800) : blob;
+  const b64 = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1]); fr.readAsDataURL(small); });
+  const mt = small.type || 'image/jpeg';
+  if (c.provider === 'claude') {
+    const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': c.key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: c.model || KI_DEFAULT_MODEL.claude, max_tokens: 4000, messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mt, data: b64 } }, { type: 'text', text: prompt }] }] }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || ('Fehler ' + r.status)); return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  }
+  if (c.provider === 'gpt') {
+    const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + c.key }, body: JSON.stringify({ model: c.model || KI_DEFAULT_MODEL.gpt, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }, { type: 'image_url', image_url: { url: `data:${mt};base64,${b64}` } }] }] }) });
+    const j = await r.json(); if (!r.ok) throw new Error(j?.error?.message || ('Fehler ' + r.status)); return j.choices?.[0]?.message?.content || '';
+  }
+  if (c.provider === 'gemini') {
+    const first = (c.model || KI_DEFAULT_MODEL.gemini).replace(/^models\//, ''); let last = '';
+    for (const m of [...new Set([first, ...GEMINI_FALLBACK])]) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': c.key }, body: JSON.stringify({ contents: [{ parts: [{ inline_data: { mime_type: mt, data: b64 } }, { text: prompt }] }] }) });
+      const j = await r.json().catch(() => ({})); if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+      last = j?.error?.message || ('Fehler ' + r.status); if ([400, 401, 403].includes(r.status)) throw new Error(last);
+    }
+    throw new Error('Gemini ist gerade überlastet. ' + last);
+  }
+  throw new Error('KI ist aus.');
+}
 async function aiJSON(prompt) {
   const t = await aiText(prompt + '\n\nAntworte NUR mit gültigem JSON, ohne Erklärung, ohne Markdown.');
   const a = t.indexOf('{'), b = t.lastIndexOf('}');
@@ -1133,6 +1159,7 @@ VIEWS.home = () => {
     el('button', { class: 'tile main', style: 'grid-column:1/-1;min-height:120px', onclick: () => go('raum') }, el('b', { style: 'font-size:1.35rem' }, '📒 Bautagebuch'), el('span', {}, 'Raum antippen, Foto, sprechen')),
     el('button', { class: 'tile main', style: 'grid-column:1/-1', onclick: () => go('uebersicht') }, el('b', {}, '📊 Übersicht'), el('span', {}, 'Was ansteht, Räume, Protokolle, Beteiligte')),
     el('button', { class: 'tile', onclick: () => go('prot') }, el('b', {}, '🗣 Protokoll'), el('span', {}, 'Besprechung, Begehung, Telefonat')),
+    el('button', { class: 'tile', onclick: () => go('liefer') }, el('b', {}, '🚚 Anlieferung'), el('span', {}, 'Lieferschein und Ware fotografieren')),
     el('button', { class: 'tile', onclick: () => go('mails') }, el('b', {}, '✉️ Mails'), el('span', {}, (() => { const ms = readMails(S.book); const c = ms.filter(m => m.aenderung).length; return ms.length ? `${ms.length} Mails${c ? ` · ${c} Änderungen` : ''}` : 'Mails und PDFs anheften'; })())),
     el('button', { class: 'tile', onclick: () => go('fahrt', { fahrt: new Date().getHours() < 13 ? 'Hinfahrt' : 'Rückfahrt' }) }, el('b', {}, new Date().getHours() < 13 ? '🚗 Hinfahrt' : '🚗 Rückfahrt'), el('span', {}, fri ? 'mit Wochenrückblick' : 'kurzer Check per Sprache')),
     el('button', { class: 'tile', onclick: () => go('bericht') }, el('b', {}, '🖨 PDF / Bericht'), el('span', {}, isBoss() ? 'Chef, Gewerk, Kollege, eigenes' : 'deine eigenen Einträge')),
@@ -1365,7 +1392,7 @@ const BT_STEPS = [
   { k: 'probleme', q: 'Gibt es Probleme oder Mängel?', hint: 'Sag „keine“, wenn alles passt.' },
 ];
 async function addPhotos(files, entry) {
-  const room = roomObj(entry.room);
+  const room = entry.folder ? { nr: '', ordner: entry.folder } : roomObj(entry.room);
   for (const file of files) {
     const d = (await exifDate(file)) || (file.lastModified ? new Date(file.lastModified) : new Date());
     const ext = (/\.(\w+)$/.exec(file.name || '')?.[1] || (file.type.split('/')[1] || 'jpg')).toLowerCase().replace('jpeg', 'jpg');
@@ -1374,7 +1401,7 @@ async function addPhotos(files, entry) {
     await IDB.putPhoto({ name, blob: file, folder: 'Fotos_' + safeName(room.ordner), room: room.nr, taken: d.getTime(), by: S.me, exported: false });
     entry.fotos.push(name);
   }
-  LS.set('entry', entry);
+  LS.set(entry.lsKey || 'entry', entry);
 }
 /* ---------- Erfassen im Raum: Fotos sofort, drei Wege (geführt, frei sprechen, einzeln) ---------- */
 const MODES = { gefuehrt: '🧭 Geführt', frei: '🎤 Frei sprechen', einzeln: '☝️ Einzeln' };
@@ -1386,11 +1413,11 @@ function photoNote(entry, name, onDone) {
   IDB.photo(name).then(p => {
     if (!p) return; const url = URL.createObjectURL(p.blob); const close = () => { Voice.stop(); ov.remove(); URL.revokeObjectURL(url); onDone?.(); };
     entry.notes = entry.notes || {};
-    const mf = micField({ rows: 3, value: entry.notes[name] || '', placeholder: 'Was sieht man auf dem Foto? (sprechen oder tippen)', onChange: t => { entry.notes[name] = t.trim(); LS.set('entry', entry); }, onCommand: c => { if (c === 'next' || c === 'finish') close(); } });
+    const mf = micField({ rows: 3, value: entry.notes[name] || '', placeholder: 'Was sieht man auf dem Foto? (sprechen oder tippen)', onChange: t => { entry.notes[name] = t.trim(); LS.set(entry.lsKey || 'entry', entry); }, onCommand: c => { if (c === 'next' || c === 'finish') close(); } });
     const ov = el('div', { class: 'lightbox notebox' }, el('div', { class: 'card stack', style: 'max-width:760px;width:100%;text-align:left' },
       el('img', { src: url, alt: name, style: 'max-height:55vh;width:100%;object-fit:contain;border-radius:10px;background:#000' }),
       el('p', { class: 'small muted', style: 'margin:0;color:inherit' }, name), mf,
-      el('div', { class: 'row' }, el('button', { class: 'btn warn', style: 'flex:0 0 auto', onclick: async () => { if (!confirmBox('Foto aus diesem Eintrag löschen?')) return; entry.fotos = entry.fotos.filter(x => x !== name); delete entry.notes[name]; LS.set('entry', entry); await IDB.delPhoto(name); close(); } }, '🗑'),
+      el('div', { class: 'row' }, el('button', { class: 'btn warn', style: 'flex:0 0 auto', onclick: async () => { if (!confirmBox('Foto aus diesem Eintrag löschen?')) return; entry.fotos = entry.fotos.filter(x => x !== name); delete entry.notes[name]; LS.set(entry.lsKey || 'entry', entry); await IDB.delPhoto(name); close(); } }, '🗑'),
         el('button', { class: 'btn primary', onclick: close }, 'Fertig ✓'))));
     document.body.append(ov);
   });
@@ -2066,7 +2093,7 @@ function stampSaved() { if (!S.book || !S.book.has('Projekt')) return; const d =
 async function savedBytes() { stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
 function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
 /* ---------- Abgleich mit dem Projektordner ---------- */
-function usedPhotoNames() { const u = new Set(); const B = S.book; if (!B) return u; for (let r = 5; r <= 504; r++) for (const x of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); return u; }
+function usedPhotoNames() { const u = new Set(); const B = S.book; if (!B) return u; for (let r = 5; r <= 504; r++) for (const x of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); if (B.has('Anlieferungen')) for (let r = 5; r <= 1004; r++) for (const x of B.str('Anlieferungen', 'I' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); return u; }
 async function bytesHash(buf) { try { const h = await crypto.subtle.digest('SHA-1', buf instanceof ArrayBuffer ? buf : buf.buffer ? buf.slice().buffer : buf); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2, '0')).join(''); } catch (e) { return ''; } }
 async function folderNewer(dir) {
   // neuere Excel im Ordner als die, die dieses Gerät zuletzt geladen oder gespeichert hat? (auch von Hand in Excel geändert)
@@ -2239,7 +2266,7 @@ VIEWS.bericht = ({ profil, sheet }) => {
   const zeit = chipSelect(['Heute', 'Diese Woche', 'Dieser Monat', 'Alles'], [RP.zeit || 'Alles'], { multi: false, onChange: () => est() });
   // Was darf diese Person sehen? (Bautagebuch, Protokolle, Fotos, Bauzeitenplan, Anwesenheit)
   const may = k => boss || canSee({ Bautagebuch: 0, Protokolle: 1, Fotos: 2, Bauzeitenplan: 3, Anwesenheit: 4 }[k]);
-  const PARTS = ['Übersicht', 'Details', 'Protokolle', 'Bauzeitenplan', 'Anwesenheit'].filter(x => may(/Übersicht|Details/.test(x) ? 'Bautagebuch' : x));
+  const PARTS = ['Übersicht', 'Details', 'Anlieferungen', 'Protokolle', 'Bauzeitenplan', 'Anwesenheit'].filter(x => may(/Übersicht|Details|Anlieferungen/.test(x) ? 'Bautagebuch' : x)).filter(x => x !== 'Anlieferungen' || S.book.has('Anlieferungen'));
   const hasMails = boss && S.book.has('Mails');
   const PRESET = { Kompakt: { format: 'A3', parts: ['Übersicht', 'Details'], fotos: 'Raster', mails: 'Zusammenfassung' }, Komplett: { format: 'A3', parts: PARTS, fotos: 'Groß', mails: 'Voll + Anhänge' } };
   const start = Object.assign({}, PRESET.Kompakt, RP);
@@ -2292,6 +2319,7 @@ function estimatePages(o, profil, person) {
   if (o.parts.includes('Protokolle')) p += S.model.protokolle.length * (a3 ? 1 : 1.6);
   if (o.parts.includes('Bauzeitenplan')) p += a3 ? 1 : 2;
   if (o.parts.includes('Anwesenheit')) p += 0.5;
+  if (o.parts.includes('Anlieferungen')) { const ls = readLiefer(); p += ls.length / (a3 ? 20 : 12) + (o.fotos === 'Keine' ? 0 : ls.reduce((s, x) => s + x.fotos.length, 0) / (a3 ? 18 : 8)); }
   if (o.mails !== 'Keine') { const ms = readMails(B).length; p += o.mails === 'Zusammenfassung' ? ms / (a3 ? 22 : 12) : ms * 1.2; }
   return Math.max(1, Math.round(p));
 }
@@ -2363,6 +2391,11 @@ async function showReport(o) {
       }
       page.append(el('h2', {}, 'Anwesenheit'), tbl(['Name', 'Firma / Position', 'Stunden', 'vor Ort', 'CC', 'Telefon', 'Video', 'zuletzt'], [...agg].map(([n, a]) => [n, personFirmaPos(n), String(Math.round(a.h * 100) / 100).replace('.', ','), a.vor, a.cc, a.tel, a.vid, a.last ? serialToDateStr(a.last) : ''])));
     }
+  }
+  if (o.profil !== 'Ein Protokoll' && (o.secs.includes('Anlieferungen') || (o.parts || []).includes('Anlieferungen'))) {
+    const ls = readLiefer().filter(x => o.zeit === 'Alles' || (x.datum && inRange(dateSerial(x.datum), o.zeit))).reverse();
+    page.append(el('h2', {}, `Anlieferungen (${ls.length})`), ls.length ? tbl(['Datum', 'Lieferant', 'Material / Menge', 'LS-Nr.', 'Angenommen', 'Wohin', 'Schäden / Fehlmengen', 'Fotos'], ls.map(x => [x.datum ? `${fmtDate(x.datum)}\n${fmtTime(x.datum)}` : '', x.lieferant, x.material, x.nr, x.angenommen, x.ort, x.schaden && !/^keine/i.test(x.schaden) ? el('span', { class: 'probtxt', text: x.schaden }) : 'keine', String(x.fotos.length || '–')])) : el('p', {}, 'Keine Anlieferungen im Zeitraum.'));
+    if (o.fotos && o.fotos !== 'Keine') { const g = el('div', { class: 'fgrid' }); for (const x of ls) for (const fn of x.fotos) { const p = await IDB.photo(fn); if (!p) continue; const u = URL.createObjectURL(o.kompakt ? await shrinkImg(p.blob) : p.blob); urls.push(u); g.append(el('figure', { class: 'ph' }, el('img', { src: u, alt: fn }), el('div', { class: 'finfo' }, el('b', {}, x.lieferant || 'Anlieferung'), el('div', {}, fotoZeit(fn))))); } if (g.children.length) page.append(g); }
   }
   if (o.profil !== 'Ein Protokoll' && o.secs.includes('Mails')) await reportMails(page, o, urls);
   page.append(el('div', { class: 'foot' }, 'naturbo Lehm GmbH | Anger 1b | 87657 Görisried | 08302 764400-0 | info@naturbo.de'));
@@ -2512,7 +2545,7 @@ VIEWS.uebersicht = () => {
   const prots = m.protokolle.map(p => readProtocol(p.sheet));
   const offen = []; for (const Pr of prots) for (const x of Pr.punkte) if (!/erledigt/i.test(x.status)) offen.push({ ...x, prot: Pr });
   offen.sort((a, b) => ((+b.tage > 0 || +b.kosten > 0) - (+a.tage > 0 || +a.kosten > 0)) || ((typeof a.termin === 'number' ? a.termin : 1e9) - (typeof b.termin === 'number' ? b.termin : 1e9)));
-  box.append(el('div', { class: 'grid' }, [[m.raeume.length, 'Räume'], [eintr, 'Einträge'], [fotos, 'Fotos'], [prots.length, 'Protokolle'], [offen.length, 'offene Punkte'], [m.personen.length, 'Beteiligte']].map(([n, l]) =>
+  box.append(el('div', { class: 'grid' }, [[m.raeume.length, 'Räume'], [eintr, 'Einträge'], [fotos, 'Fotos'], [prots.length, 'Protokolle'], [readLiefer().length, 'Anlieferungen'], [offen.length, 'offene Punkte'], [m.personen.length, 'Beteiligte']].map(([n, l]) =>
     el('div', { class: 'tile', style: 'min-height:70px;cursor:default' }, el('b', { style: 'font-size:1.5rem' }, String(n)), el('span', {}, l)))));
   // Was jetzt ansteht
   box.append(el('h2', {}, 'Was jetzt ansteht'));
@@ -2584,6 +2617,7 @@ async function mergeFromFile(f, quiet) {
   c.fahrt = mergeRows(B, O, 'Fahrten', 5, 504, ['A', 'B', 'C', 'D']);
   c.plan = mergeRows(B, O, 'Bauzeitenplan', 8, 67, ['C', 'F'], 'C');
   if (O.has('Mails')) { ensureMailSheet(B); c.mail = mergeRows(B, O, 'Mails', 5, 2004, ['I', 'E'], 'I'); } else c.mail = 0;
+  if (O.has('Anlieferungen')) { ensureLieferSheet(B); c.anl = mergeRows(B, O, 'Anlieferungen', 5, 1004, ['A', 'C', 'D']); } else c.anl = 0;
   if (zipRef) c.mf = await importMailFiles(zipRef, '', false);
   // Protokolle: neue Blätter anlegen, vorhandene (gleiche Nr. und Datum) überspringen
   c.prot = 0;
@@ -2605,7 +2639,7 @@ async function mergeFromFile(f, quiet) {
   c.foto = zipRef ? await zipPhotos(zipRef, false) : 0;
   try { for (const [name, fe] of await O.embeddedPhotos()) { if (await IDB.photo(name)) continue; const blob = new Blob([await fe.async('arraybuffer')], { type: 'image/jpeg' }); await IDB.putPhoto({ name, blob, folder: 'Fotos_' + name.replace(/_\d{4}-\d{2}-\d{2}_.*$/, ''), room: '', taken: 0, by: '', exported: true, copy: true }); } } catch (e) { }
   S.model = readModel(B);
-  const total = c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum + c.mail;
+  const total = c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum + c.mail + c.anl;
   const msg = total || c.foto ? `Übernommen: ${c.bt} Bautagebuch-Einträge, ${c.prot} Protokolle, ${c.fahrt} Fahrten, ${c.foto} Fotos${c.mail ? ', ' + c.mail + ' Mails' : ''}${c.pers ? ', ' + c.pers + ' Personen' : ''}${c.raum ? ', ' + c.raum + ' Räume' : ''}. Bitte danach „Paket speichern“.` : 'Nichts Neues im Paket, alles war schon da.';
   if (total) await commit(quiet ? null : msg); else if (!quiet) toast(msg, 7000);
   if (total && !quiet) toast(msg, 8000);
@@ -2632,6 +2666,77 @@ function snapsCard() {
         el('button', { class: 'back', onclick: async () => { const v = await IDB.get(x.id); if (v) await saveFile(v.name.replace(/\.xlsx$/i, '') + `_Sicherung_${isoDate(new Date(x.ts))}.xlsx`, new Blob([v.bytes], { type: XLSX_MIME })); } }, 'Als Excel'))))));
   });
   return d;
+}
+
+/* ================= Anlieferungen ================= */
+const LIEF_COLS = [['A', 'Datum / Uhrzeit', 17], ['B', 'KW', 6], ['C', 'Lieferant', 26], ['D', 'Material / Menge', 50], ['E', 'Lieferschein-Nr.', 16], ['F', 'Angenommen von', 22], ['G', 'Lagerort / Raum', 20], ['H', 'Schäden / Fehlmengen', 40], ['I', 'Fotos', 44], ['J', 'Erfasst von', 18], ['K', 'Foto-Notizen', 40]];
+function ensureLieferSheet(B) {
+  if (B.has('Anlieferungen')) return;
+  const esc = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const cell = (ref, st, t) => `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
+  const xml = `<worksheet xmlns="${NS}" xmlns:r="${NSR}"><sheetPr><tabColor rgb="00C0A57F"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="4" topLeftCell="A5" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols>${LIEF_COLS.map(([c, h, w], i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>`
+    + `<row r="1" ht="22" customHeight="1">${cell('A1', 1, 'Anlieferungen')}</row><row r="2" ht="22" customHeight="1">${cell('A2', 2, 'Jede Lieferung mit Lieferschein- und Warenfoto. Fotos im Ordner „Fotos_Anlieferungen“ neben dieser Excel.')}</row>`
+    + `<row r="4" ht="30" customHeight="1">${LIEF_COLS.map(([c, h]) => cell(c + '4', 11, h)).join('')}</row></sheetData><autoFilter ref="A4:K4"/><pageMargins left="0.4" right="0.4" top="0.8" bottom="0.8" header="0.4" footer="0.4"/><pageSetup paperSize="9" orientation="landscape"/></worksheet>`;
+  B.addSheet('Anlieferungen', xml, B.has('Mails') ? 'Mails' : B.order[B.order.length - 1]);
+}
+function readLiefer(B = S.book) {
+  const out = []; if (!B || !B.has('Anlieferungen')) return out;
+  for (let r = 5; r <= 1004; r++) { const g = c => B.str('Anlieferungen', c + r); if (!g('C') && !g('D')) continue; const d = B.get('Anlieferungen', 'A' + r);
+    out.push({ row: r, datum: typeof d === 'number' ? serialDate(d) : null, lieferant: g('C'), material: g('D'), nr: g('E'), angenommen: g('F'), ort: g('G'), schaden: g('H'), fotos: g('I').split(/\n+/).filter(Boolean), by: g('J'), notes: g('K') }); }
+  return out.sort((a, b) => (b.datum || 0) - (a.datum || 0));
+}
+const LIEF_MISS = L => [['lieferant', 'Lieferant'], ['material', 'Material / Menge'], ['angenommen', 'Angenommen von'], ['ort', 'Lagerort / Raum'], ['schaden', 'Schäden ja/nein']].filter(([k]) => !String(L[k] || '').trim() || (k === 'angenommen' && !L.angenommen)).map(x => x[1]);
+VIEWS.liefer = () => {
+  const box = el('div', { class: 'stack' });
+  let L = LS.get('liefer', null);
+  if (!L) { L = { lsKey: 'liefer', folder: 'Anlieferungen', start: Date.now(), fotos: [], notes: {}, angenommen: S.me || '' }; LS.set('liefer', L); }
+  const save = () => LS.set('liefer', L);
+  box.append(el('div', { class: 'row' }, backBtn(), el('button', { class: 'back', style: 'text-align:right', onclick: () => { if (confirmBox('Anlieferung verwerfen?')) { for (const n of L.fotos) IDB.delPhoto(n); LS.set('liefer', null); go('home'); } } }, 'Verwerfen ✕')),
+    el('h1', {}, '🚚 Anlieferung'), el('p', { class: 'muted', style: 'margin-top:-6px' }, `${fmtDate(new Date(L.start))} · ${fmtTime(new Date(L.start))} Uhr (automatisch)`));
+  const pc = photoCard(L, () => go('liefer')); box.append(el('p', { class: 'small', style: 'margin:0 0 -4px' }, el('b', {}, '1. Fotos: '), 'zuerst den Lieferschein, dann die Ware.'), pc);
+  if (kiReady() && L.fotos.length) box.append(el('button', { class: 'btn block', onclick: async e => {
+    e.target.disabled = true; e.target.textContent = '✨ KI liest den Lieferschein …';
+    try {
+      const p = await IDB.photo(L.fotos[0]);
+      const t = await aiVision(`Das ist ein Lieferschein von einer Baustelle. Lies ihn genau. Antworte NUR mit JSON: {"lieferant":"Firma","nr":"Lieferschein-Nummer","material":"jede Position eine Zeile: Menge Einheit Bezeichnung"}. Was du nicht sicher lesen kannst, lass leer.`, p.blob);
+      const j = JSON.parse(/\{[\s\S]*\}/.exec(t)[0]);
+      for (const k of ['lieferant', 'nr', 'material']) if (j[k] && !String(L[k] || '').trim()) L[k] = String(j[k]).trim();
+      save(); toast('Gelesen. Bitte kurz prüfen.'); go('liefer');
+    } catch (x) { toast('Lesen ging nicht: ' + x.message, 7000); e.target.disabled = false; e.target.textContent = '✨ Lieferschein von der KI lesen lassen'; }
+  } }, '✨ Lieferschein von der KI lesen lassen'));
+  const fld = (k, label, ph, rows = 2) => el('div', { class: 'stack', style: 'gap:4px' }, el('label', { class: 'f' }, label), micField({ rows, value: L[k] || '', placeholder: ph, onChange: t => { L[k] = t; save(); } }));
+  const cur = (L.angenommen || '').split(/,\s*/).filter(Boolean); const team = [...new Set([S.me, ...S.model.zug.map(z => z.name), ...cur].filter(Boolean))];
+  const pers = el('div', {}, chipSelect(team, cur, { onChange: v => { L.angenommen = v.join(', '); save(); } }),
+    el('details', {}, el('summary', { class: 'small' }, 'Andere Person'), chipSelect(S.model.personen.map(p => p.name).filter(n => !team.includes(n)), [], { multi: false, onChange: v => { if (v[0]) { L.angenommen = [...cur, v[0]].join(', '); save(); go('liefer'); } } })));
+  const ortOpts = ['Lager / Container', ...S.model.raeume.map(r => r.nr)];
+  const ort = chipSelect(ortOpts, L.ort ? [L.ort] : [], { multi: false, onChange: v => { L.ort = v[0] || ''; save(); } });
+  const sch = chipSelect(['Keine Schäden, alles vollständig', 'Schaden oder Fehlmenge'], L.schaden ? [/^keine/i.test(L.schaden) ? 'Keine Schäden, alles vollständig' : 'Schaden oder Fehlmenge'] : [], { multi: false, onChange: v => { L.schaden = v[0] === 'Schaden oder Fehlmenge' ? (L.schadenText || 'Schaden: ') : (v[0] ? 'keine' : ''); save(); go('liefer'); } });
+  box.append(el('p', { class: 'small', style: 'margin:6px 0 -4px' }, el('b', {}, '2. Angaben: '), 'antippen und sprechen (🎤), oder die KI liest sie oben vom Lieferschein.'),
+    el('div', { class: 'card stack' },
+      fld('lieferant', 'Lieferant', 'Firma, z. B. „Baustoff Müller“', 1), fld('material', 'Material und Menge', 'z. B. „40 Lehmbauplatten 25 mm, 12 Sack Lehmputz“', 3), fld('nr', 'Lieferschein-Nr. (wenn vorhanden)', '', 1),
+      el('label', { class: 'f' }, 'Angenommen von'), pers, el('label', { class: 'f' }, 'Wohin? (Lagerort oder Raum)'), ort,
+      el('label', { class: 'f' }, 'Schäden oder Fehlmengen?'), sch,
+      L.schaden && !/^keine/i.test(L.schaden) ? micField({ rows: 2, value: L.schaden, placeholder: 'Was ist beschädigt oder fehlt?', onChange: t => { L.schaden = t; L.schadenText = t; save(); } }) : null));
+  const miss = LIEF_MISS(L);
+  box.append(bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'),
+    el('button', { class: 'btn primary', onclick: async () => { await saveLiefer(L, miss.length > 0); } }, miss.length ? `💾 Unvollständig speichern (${miss.length} fehlen)` : 'Speichern ✓')));
+  if (miss.length) box.append(el('p', { class: 'small muted' }, 'Fehlt noch: ' + miss.join(', ')));
+  // bisherige Anlieferungen
+  const ls = readLiefer().slice(0, 15);
+  if (ls.length) box.append(el('h2', {}, 'Letzte Anlieferungen'), el('div', { class: 'list' }, ls.map(x => el('div', {},
+    el('b', {}, `${x.datum ? fmtDate(x.datum) + ' ' + fmtTime(x.datum) : ''} · ${x.lieferant || '?'}`), el('br'),
+    el('span', { class: 'small', style: 'white-space:pre-line' }, x.material), el('div', { class: 'small muted' }, [x.ort, x.angenommen && 'angenommen: ' + x.angenommen, x.nr && 'LS ' + x.nr, x.fotos.length + ' Fotos'].filter(Boolean).join(' · ')),
+    x.schaden && !/^keine/i.test(x.schaden) ? el('div', { class: 'small', style: 'color:var(--warn);font-weight:700' }, '⚠ ' + x.schaden) : null))));
+  return box;
+};
+async function saveLiefer(L, partial) {
+  const B = S.book; ensureLieferSheet(B); const r = B.nextFree('Anlieferungen', 'C', 5, 1004); if (!r) { toast('Blatt „Anlieferungen“ ist voll.'); return; }
+  const d = new Date(L.start); const dtS = await mailDateStyle(B); const miss = LIEF_MISS(L);
+  const v = { A: dtSerial(d), B: isoWeek(d), C: (L.lieferant || '').trim(), D: (L.material || '').trim() + (miss.length ? `\n⚠ unvollständig: fehlt ${miss.join(', ')}` : ''), E: (L.nr || '').trim(), F: L.angenommen || '', G: L.ort || '', H: (L.schaden || '').trim(), I: L.fotos.join('\n'), J: S.me || '', K: L.fotos.filter(n => (L.notes || {})[n]).map(n => `${n}: ${L.notes[n]}`).join('\n') };
+  for (const [c, x] of Object.entries(v)) B.set('Anlieferungen', c + r, x === '' ? null : x);
+  B._cell(B.docs.Anlieferungen, 'A' + r, true).setAttribute('s', dtS);
+  await commit(miss.length ? 'Anlieferung gespeichert (unvollständig) ✓' : 'Anlieferung gespeichert ✓', `Anlieferung ${L.lieferant || ''}`);
+  LS.set('liefer', null); go('liefer'); autoSave();
 }
 </script>
 <script>/* ================= Mails: anheften, lesen, Räumen zuordnen =================

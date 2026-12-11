@@ -2,6 +2,15 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1 (11.12.2026)
+- **Neu: 📄 Wochenbericht zum Einreichen** (Kachel auf der Startseite und unter PDF / Bericht).
+  PDF im Format A4 quer in naturbo-Optik. Inhalt: KW und Zeitraum, Projektdaten, Wochenübersicht, Tagesberichte je Raum, Probleme.
+  Schalter für Arbeitszeiten, Anlieferungen, Fotos (Originale) und Hinweise aus Mails. Dazu ein Feld für Bemerkungen.
+  Unterschriftsfelder: naturbo, Generalunternehmer (Vorschlag Dobler, Bernhard Pflanz), auf Wunsch auch der Bauherr.
+- Jeder Wochenbericht wird gespeichert: in der App (Liste mit „Öffnen“ und „Eingereicht vermerken“), im Ordner `Wochenberichte/` und in der Excel im Blatt „Wochenberichte“ mit Link.
+  Wird dieselbe KW neu erstellt, ersetzt das die Datei.
+- Knöpfe „Drucken“ und „Herunterladen (zum Mailen)“.
+
 ## 3.0.4 (11.12.2026)
 - **Die App löscht nie mehr selbst im Projektordner.** In 3.0.1 hat sie alte, zu lange Mail-Ordner entfernt, darauf hat OneDrive „399 Elemente löschen?“ gefragt. Mit „Beibehalten“ ging nichts verloren.
 - Logos, Mail-Footer und Signaturbilder (z. B. Dobler_MailFooter…, image001.png) werden nicht mehr als Anhänge abgelegt und nicht mehr angezeigt.

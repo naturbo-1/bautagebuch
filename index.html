@@ -3084,6 +3084,7 @@ function mailDetail(m) {
   kurz.addEventListener('change', saveKurz);
   box.append(el('div', {}, el('label', { class: 'f' }, 'Kurz'), kurz,
     kiReady() ? el('button', { class: 'back', onclick: async e => { e.target.textContent = 'KI fasst zusammen …'; try { kurz.value = await aiSummarize(m); await saveKurz(); e.target.textContent = '✓ KI-Zusammenfassung'; } catch (x) { e.target.textContent = '✕ ' + x.message; } } }, '✨ Von der KI zusammenfassen lassen') : null));
+  box.append(el('button', { class: 'btn primary block', onclick: () => mailToRooms(m) }, '📋 Punkte in die Räume übernehmen'));
   // Änderung + Räume
   const chg = el('button', { class: 'btn block' + (m.aenderung ? ' warn' : ''), onclick: async () => { mailSet(B, 'H' + m.row, m.aenderung ? '' : 'ja'); await commit(m.aenderung ? 'Keine Änderung' : '! Änderung gesetzt'); render(); } }, m.aenderung ? '! ÄNDERUNG (antippen zum Entfernen)' : '! Als Änderung markieren');
   const rooms = el('div', { class: 'chips' }, S.model.raeume.map(r => el('button', { class: 'chip' + (m.raeume.includes(r.nr) ? ' on' : ''), onclick: async () => { const set = new Set(m.raeume); set.has(r.nr) ? set.delete(r.nr) : set.add(r.nr); mailSet(B, 'G' + m.row, [...set].join(', ')); await commit(); render(); } }, r.nr)));
@@ -3116,14 +3117,14 @@ function mailDetail(m) {
 }
 VIEWS.mails = ({ open, von, tab, firm } = {}) => {
   const box = el('div', { class: 'stack wide' }); const all = readMails(S.book);
-  const inp = el('input', { type: 'file', multiple: true, accept: '.msg,.eml,application/vnd.ms-outlook,message/rfc822', class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; toast('Mails werden gelesen …', 4000); const r = await attachMailFiles(fs); if (r.n === 1) go('mails', { open: r.lastRow }); else go('mails'); } });
+  const inp = el('input', { type: 'file', multiple: true, accept: '.msg,.eml,application/vnd.ms-outlook,message/rfc822', class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return; toast('Mails werden gelesen …', 4000); const r = await attachMailFiles(fs); afterMailImport(r); } });
   box.append(el('div', { class: 'row' }, backBtn(), el('span')), el('h1', {}, '✉️ Mails'), inp,
     el('button', { class: 'btn primary big block', onclick: () => inp.click() }, '＋ Mail anheften (.msg aus Outlook, .eml)'),
     el('p', { class: 'small muted', style: 'margin-top:-6px' }, 'Am PC: Mail aus Outlook auf den Desktop oder in einen Ordner ziehen, dann hier auswählen. Mehrere gehen auf einmal. Am Handy: Mail als Datei teilen/speichern und hier wählen.'));
   // Drag & Drop am PC
   box.addEventListener('dragover', e => { e.preventDefault(); box.classList.add('drop'); });
   box.addEventListener('dragleave', () => box.classList.remove('drop'));
-  box.addEventListener('drop', async e => { e.preventDefault(); box.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { toast('Mails werden gelesen …', 4000); await attachMailFiles(fs); go('mails'); } });
+  box.addEventListener('drop', async e => { e.preventDefault(); box.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { toast('Mails werden gelesen …', 4000); afterMailImport(await attachMailFiles(fs)); } });
   if (!all.length) { box.append(el('div', { class: 'alert hi' }, 'Noch keine Mails angeheftet.')); return box; }
   const t = tab || 'mails';
   box.append(el('div', { class: 'chips' }, el('button', { class: 'chip' + (t === 'mails' ? ' on' : ''), onclick: () => go('mails', { von }) }, `✉️ Mails (${all.length})`), el('button', { class: 'chip' + (t === 'pdf' ? ' on' : ''), onclick: () => go('mails', { tab: 'pdf', von }) }, `📄 Nur PDFs (${all.reduce((a, m) => a + pdfCount(m), 0)})`), el('button', { class: 'chip' + (t === 'chg' ? ' on' : ''), onclick: () => go('mails', { tab: 'chg', von }) }, `! Änderungen (${all.filter(m => m.aenderung).length})`), el('button', { class: 'chip' + (t === 'verlauf' ? ' on' : ''), onclick: () => go('mails', { tab: 'verlauf', von }) }, '📊 Verlauf: wer schreibt wem')), kiReady() && isBoss() ? kiAllButton(all) : null);
@@ -3247,6 +3248,87 @@ function kiAllButton(all) {
     await commit(`${n} Mails von der KI gelesen und zugeordnet${err ? `, ${err} gingen nicht (später noch einmal)` : ''}.`); go('mails');
   } }, `✨ KI liest alle ${todo.length} Mails und ordnet Räume und Themen zu`);
   return b;
+}
+
+/* ---------- Mail → Punkte → Raumeinträge (mit Vorschau, ohne Doppelte) ---------- */
+function afterMailImport(r) {
+  if (r && r.n === 1 && r.lastRow) { go('mails', { open: r.lastRow }); const m = readMails(S.book).find(x => x.row === r.lastRow); if (m && /(^|\n)\s*(\d+[.)]|[-•*])\s+\S/.test(m.text || '')) setTimeout(() => mailToRooms(m), 300); }
+  else go('mails');
+}
+function roomsIn(t) {
+  const hits = [];
+  for (const r of S.model.raeume) { const keys = [r.nr, r.nr.replace(/^\d+_/, '')].filter(k => k && k.length >= 3); if (keys.some(k => new RegExp('(^|[^\\d])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^\\d]|$)').test(t))) hits.push(r.nr); }
+  return [...new Set(hits)];
+}
+function mailPointsSimple(m) {
+  // nummerierte oder Spiegelstrich-Punkte aus dem Mailtext; Folgezeilen gehören zum Punkt davor
+  const body = (m.text || '').split(/\n\s*(mit freundlichen|viele grüße|beste grüße|freundliche grüße|mfg|gruß)/i)[0];
+  const pts = []; let cur = null;
+  for (const raw of body.split(/\r?\n/)) {
+    const l = raw.trim(); if (!l) { cur = null; continue; }
+    const mm = /^(\d{1,2}[.)]|[-•*–])\s+(.*)$/.exec(l);
+    if (mm) { cur = { text: mm[2] }; pts.push(cur); } else if (cur) cur.text += '\n' + l;
+  }
+  return pts.map(p => { const t = p.text.trim(); const nicht = /nicht uns|nicht naturbo|betrifft uns nicht/i.test(t); return { text: t.replace(/^\[[^\]]*nicht uns betreffend[^\]]*\]\s*/i, ''), raeume: roomsIn(t), mehrere: /mehreren r(ä|ae)umen|allen r(ä|ae)umen|mehrere r(ä|ae)ume|einigen r(ä|ae)umen/i.test(t), uns: !nicht }; });
+}
+async function mailPointsKI(m) {
+  const rooms = S.model.raeume.map(r => r.nr).join(', ');
+  const j = await aiJSON(`Zerlege diese Bau-Mail in einzelne Punkte (offene Fragen, Probleme, Aufgaben). Räume des Projekts: ${rooms}. Für jeden Punkt: welche Räume aus der Liste betroffen sind (leer, wenn nicht genannt), ob er mehrere/unbestimmte Räume betrifft, und ob er uns (naturbo, Lehmdecken/Trockenbau) betrifft.\nJSON: {"punkte":[{"text":"…","raeume":["812"],"mehrere":false,"uns":true}]}\n\nBetreff: ${m.betreff}\nVon: ${m.von}\n\n${(m.text || '').slice(0, 8000)}`);
+  const valid = new Set(S.model.raeume.map(r => r.nr));
+  return (j.punkte || []).map(p => ({ text: String(p.text || '').trim(), raeume: (p.raeume || []).map(String).filter(x => valid.has(x)), mehrere: !!p.mehrere, uns: p.uns !== false })).filter(p => p.text);
+}
+const _words = t => new Set(norm(t).replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(w => w.length > 3));
+function alreadyIn(room, text) {
+  // steht der Punkt schon (von Hand oder früher übernommen) in einem Eintrag dieses Raums?
+  const w = _words(text); if (!w.size) return null; const B = S.book;
+  for (let r = 5; r <= 504; r++) { if (B.str('Bautagebuch', 'D' + r) !== room) continue;
+    const all = ['F', 'G', 'M', 'O'].map(c => B.str('Bautagebuch', c + r)).join(' '); const v = _words(all); let hit = 0; for (const x of w) if (v.has(x)) hit++;
+    if (hit / w.size >= 0.6) return r; }
+  return null;
+}
+async function mailToRooms(m, useKI) {
+  let pts; try { pts = useKI ? await mailPointsKI(m) : mailPointsSimple(m); } catch (e) { toast('KI ging nicht: ' + e.message, 6000); pts = mailPointsSimple(m); }
+  if (!pts.length) { toast(kiReady() && !useKI ? 'Keine nummerierten Punkte gefunden. Ich lasse die KI lesen …' : 'Keine Punkte gefunden.', 5000); if (kiReady() && !useKI) return mailToRooms(m, true); return; }
+  // Vorschlag: Punkte für mehrere Räume bekommen die Räume aus der Mail-Zuordnung, sonst „allgemein“
+  for (const p of pts) { if (!p.raeume.length) p.raeume = ['allgemein']; p.on = p.uns; }
+  const quelle = `Mail von ${m.von}${m.datum ? ' am ' + fmtDate(m.datum) : ''}`;
+  const close = () => ov.remove(); const list = el('div', { class: 'stack' });
+  const draw = () => { list.textContent = '';
+    pts.forEach((p, i) => {
+      const dup = p.raeume.map(r => [r, r !== 'allgemein' && alreadyIn(r, p.text)]).filter(x => x[1]);
+      list.append(el('div', { class: 'card stack', style: 'gap:6px' + (p.on ? '' : ';opacity:.55') },
+        el('label', { class: 'row', style: 'gap:8px;align-items:flex-start;cursor:pointer' }, el('input', { type: 'checkbox', style: 'width:22px;height:22px;flex:0 0 auto;margin:2px 0 0', checked: p.on, onchange: e => { p.on = e.target.checked; draw(); } }), el('span', { style: 'white-space:pre-line' }, el('b', {}, `${i + 1}. `), p.text)),
+        !p.uns ? el('div', { class: 'small muted' }, 'ⓘ In der Mail als „nicht uns betreffend“ markiert. Nur übernehmen, wenn wir es wissen sollen.') : null,
+        p.mehrere ? el('div', { class: 'small muted' }, 'ⓘ Betrifft mehrere Räume, die in der Mail nicht genannt sind. Steht vorerst unter „allgemein“. Tipp die Räume an, wenn du sie kennst.') : null,
+        el('div', { class: 'chips' }, ['allgemein', ...S.model.raeume.map(r => r.nr)].map(r => el('button', { class: 'chip' + (p.raeume.includes(r) ? ' on' : ''), onclick: () => { p.raeume = p.raeume.includes(r) ? p.raeume.filter(x => x !== r) : [...p.raeume.filter(x => x !== 'allgemein' || r === 'allgemein'), r]; if (!p.raeume.length) p.raeume = ['allgemein']; draw(); } }, r))),
+        dup.length ? el('div', { class: 'small', style: 'font-weight:700' }, `✓ Steht schon in ${dup.map(x => 'Raum ' + x[0]).join(', ')}. Wird dort nicht noch einmal eingetragen.`) : null));
+    });
+  };
+  draw();
+  const ov = el('div', { class: 'lightbox', style: 'overflow:auto', onclick: close }, el('div', { class: 'card stack', style: 'max-width:760px;margin:30px auto;text-align:left', onclick: e => e.stopPropagation() },
+    el('h2', { style: 'margin:0' }, '📋 Was geht wohin?'), el('p', { class: 'small muted', style: 'margin:0' }, `${quelle} · „${m.betreff}“. Häkchen = übernehmen. Räume antippen zum Ändern.`),
+    kiReady() && !useKI ? el('button', { class: 'back', onclick: () => { close(); mailToRooms(m, true); } }, '✨ Von der KI genauer zerlegen lassen') : null,
+    list,
+    el('div', { class: 'row' }, el('button', { class: 'btn', onclick: close }, 'Abbrechen'), el('button', { class: 'btn primary', onclick: async () => {
+      const B = S.book; const byRoom = {}; let skip = 0;
+      for (const p of pts.filter(p => p.on)) for (const r of p.raeume) { if (r !== 'allgemein' && alreadyIn(r, p.text)) { skip++; continue; } (byRoom[r] = byRoom[r] || []).push(p.text); }
+      let n = 0; const d = m.datum || new Date();
+      for (const [room, items] of Object.entries(byRoom)) {
+        // derselbe Mail-Eintrag im Raum schon da? dann nur ergänzen
+        let r = null; for (let x = 5; x <= 504; x++) if (B.str('Bautagebuch', 'D' + x) === room && B.str('Bautagebuch', 'S' + x) === m.ordner) { r = x; break; }
+        const old = r ? B.str('Bautagebuch', 'M' + r) : '';
+        const lines = items.filter(t => !old.includes(t.split('\n')[0]));
+        if (!lines.length) { skip++; continue; }
+        if (!r) r = B.nextFree('Bautagebuch', 'A', 5, 504); if (!r) break;
+        const M = [old, ...lines.map(t => '• ' + t.replace(/\n/g, ' '))].filter(Boolean).join('\n');
+        B.setRow('Bautagebuch', r, { A: dateSerial(d), B: timeSerial(d.getHours(), d.getMinutes()), D: room, E: m.von, F: '', G: '', M, O: `Aus ${quelle} („${m.betreff}“): ${M.replace(/\n/g, ' ')}`, R: 'aus Mail', S: m.ordner });
+        n++;
+      }
+      if (!B.str('Bautagebuch', 'R4')) B.set('Bautagebuch', 'R4', 'Status'); if (!B.str('Bautagebuch', 'S4')) B.set('Bautagebuch', 'S4', 'Quelle (Mail-Ordner)');
+      const rs = [...new Set([...m.raeume, ...Object.keys(byRoom).filter(x => x !== 'allgemein')])]; mailSet(B, 'G' + m.row, rs.join(', '));
+      await commit(`${n} Raumeinträge aus der Mail angelegt${skip ? `, ${skip} schon vorhanden` : ''}.`, `Aus Mail: ${m.betreff}`); close(); render(); autoSave();
+    } }, 'Übernehmen ✓'))));
+  document.body.append(ov);
 }
 </script>
 <script>/* ================= OneDrive / SharePoint direkt (Microsoft-Anmeldung) =================

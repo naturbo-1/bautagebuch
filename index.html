@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.2.5 (14.12.2026)';
+const APP_VERSION = '3.3 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1561,6 +1561,7 @@ VIEWS.home = () => {
     return box;
   }
   { const sb = syncBar(); if (sb) box.append(sb); }
+  if (S.book && typeof standCard === 'function') box.append(standCard(true));
   if (S.unsaved > 0) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `${S.unsaved} Änderung${S.unsaved > 1 ? 'en' : ''} noch nicht als Datei gespeichert.`), el('button', { class: 'btn primary', style: 'flex:0 0 auto', onclick: () => go('export') }, 'Speichern')));
   if (S.prot && S.prot.offen) box.append(el('div', { class: 'alert warn row' }, el('span', {}, `Protokoll ${S.prot.nr} läuft noch.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('prot') }, 'Weiter')));
   if (S.entry && S.entry.room) box.append(el('div', { class: 'alert hi row' }, el('span', {}, `Eintrag Raum ${S.entry.room} ist noch offen.`), el('button', { class: 'btn', style: 'flex:0 0 auto', onclick: () => go('eintrag') }, 'Weiter')));
@@ -1600,6 +1601,7 @@ function loadCurrentCard(after = () => go(meReady() ? 'home' : 'ichbin')) {
     el('button', { class: 'btn ' + (odReady() || (window.showDirectoryPicker && LS.get('saveDirName', '')) ? '' : 'primary ') + 'block', onclick: () => inp.click() }, '📂 Aktuelle Excel laden'),
     window.showDirectoryPicker && !LS.get('saveDirName', '') ? el('button', { class: 'btn block', onclick: async () => { if (await loadFromFolder(true)) setTimeout(after, 30); } }, '📁 Projektordner wählen und laden (Excel + Fotos)') : null,
     el('div', { class: 'small' }, el('b', {}, 'Gerade offen: '), (S.book?.name || '–'), lastSavedText() ? el('div', {}, el('b', {}, 'Zuletzt gespeichert: '), lastSavedText()) : null),
+    S.book && typeof standCard === 'function' ? standCard() : null,
     el('div', { class: 'small muted' }, 'Lade zuerst die neueste Excel (z. B. aus dem OneDrive). Steht beim Laden ein älterer Stand da, ist OneDrive noch nicht fertig: kurz warten und noch einmal laden.'));
 }
 
@@ -2550,6 +2552,8 @@ async function syncCheck() {
     const dir = await IDB.get('saveDir'); if (!dir) return;
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { S.syncNeedsClick = true; render(); return; }
     S.syncNeedsClick = false; const nw = await folderNewer(dir); if (!nw) return;
+    // Ordner-Excel ÄLTER als mein Stand (OneDrive-Client hängt)? Dann nie laden, nur warnen.
+    if (stampTime(nw.ls) && stampTime(nw.ls) + 60000 < stampTime(lastSavedText())) { S.stand = null; render(); return; }
     if (S.unsaved && !S.entry) { await mergeFolderFile(dir, nw.file); toast(`Neuer Stand aus dem Ordner (${nw.ls || 'anderes Gerät'}) mit deinen Änderungen zusammengeführt. Nichts überschrieben.`, 7000); render(); return; }
     if (!S.unsaved && !S.entry) { const v = S.view, pa = S.params; const buf = await nw.file.arrayBuffer(); LS.set('syncHash', await bytesHash(buf)); await openBook(buf, nw.file.name, true); if (v && v !== 'home') go(v, pa); LS.set('syncMtime', nw.file.lastModified); const n = await loadFolderPhotos(dir); toast(`Neuer Stand geladen${nw.ls ? ': ' + nw.ls : ''}${n ? ` · ${n} neue Fotos` : ''}`, 7000); }
     else { S.syncNewer = nw.ls || 'neuer Stand'; render(); }
@@ -2573,6 +2577,7 @@ async function loadFromFolder(choose) {
   for await (const [n, h] of dir.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(n) && !/^~\$/.test(n)) xs.push(await h.getFile());
   if (!xs.length) { toast(`Im Ordner „${dir.name}“ liegt keine Excel.`, 6000); return false; }
   const x = (S.book && xs.find(f => f.name === S.book.name)) || xs.sort((a, b) => b.lastModified - a.lastModified)[0];
+  try { const st = lastSavedText(await Book.open(await x.arrayBuffer(), x.name)); if (S.book && stampTime(st) && stampTime(st) + 60000 < stampTime(lastSavedText()) && !confirmBox(`Achtung: Die Excel im Ordner ist ÄLTER (${st}) als dein Stand in der App (${lastSavedText()}). OneDrive auf diesem PC synchronisiert vermutlich nicht. Trotzdem laden? (Empfehlung: Abbrechen)`)) return false; } catch (e) { }
   if (S.unsaved && S.book && x.name === S.book.name) { await mergeFolderFile(dir, x); toast(`Aus „${dir.name}“ übernommen und mit deinen ${S.unsaved} ungespeicherten Änderungen zusammengeführt. Nichts überschrieben.`, 8000); return true; }
   toast('Lade Excel und Fotos aus „' + dir.name + '“ …', 8000);
   const n = await loadFolderPhotos(dir);
@@ -2604,6 +2609,7 @@ async function saveToFolderRun(choose) {
   try { if (!dir) { dir = await window.showDirectoryPicker({ id: 'naturbo-paket', mode: 'readwrite' }); await IDB.set('saveDir', dir); } }
   catch (e) { if (e.name === 'AbortError') return null; if (e.name !== 'SecurityError' && e.name !== 'NotAllowedError') toast('Ordner wählen geht hier nicht (z. B. im Claude-Link). Bitte die App-Adresse in Chrome oder Edge öffnen.', 7000); return false; }
   // Hat inzwischen jemand anderes in den Ordner gespeichert? Dann zuerst dessen Stand übernehmen, nichts überschreiben.
+  try { await odMergeOnlineNewer(); } catch (e) { console.warn('Online-Abgleich', e); }
   const nw = await folderNewer(dir); if (nw) { toast(`Im Ordner ist ein neuerer Stand (${nw.ls || 'von einem anderen Gerät'}). Ich übernehme ihn zuerst …`, 6000); try { await mergeFolderFile(dir, nw.file); } catch (e) { console.warn(e); } }
   toast('Speichere in „' + dir.name + '“ …', 4000);
   const prevStamp = lastSavedText();
@@ -2616,6 +2622,9 @@ async function saveToFolderRun(choose) {
     } catch (e) { if (e.name !== 'NotFoundError') console.warn('Sicherung', e); }
     try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     const bytes = await savedBytes(); await writePath(dir, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(bytes));
+    // zusätzlich direkt online ablegen (falls angemeldet): dann ist der Stand online aktuell, auch wenn OneDrive auf dem PC hängt
+    try { const ob = await odQuiet(); if (ob) { await odPut(ob, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); await odRememberTag(ob); LS.set('odStamp', { tag: LS.get('od_etag', ''), name: S.book.name, stamp: lastSavedText() }); } } catch (e) { console.warn('Online-Ablage', e); }
+    S.stand = null;
   }
   catch (e) {
     if (S.book.has('Projekt')) S.book.set('Projekt', 'C19', prevStamp || null); // „zuletzt gespeichert“ nur nach Erfolg
@@ -4051,7 +4060,7 @@ async function odSave(retry = true) {
 async function odRememberTag(base) { try { const r = await odFetch(`${base}:/${odEnc(S.book.name)}?$select=eTag`); if (r.ok) { LS.set('od_etag', (await r.json()).eTag || ''); LS.set('od_tagname', S.book.name); } } catch (e) { } }
 async function odSyncCheck() {
   // Handy/ohne Ordner: beim Start und bei Rückkehr prüfen, ob im OneDrive ein neuerer Stand liegt (z. B. vom PC). Nur mit gültiger Anmeldung, ohne Login-Umleitung.
-  if (!S.book || S.odSyncBusy || !odReady()) return; if (window.showDirectoryPicker && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && await IDB.get('saveDir')) return;
+  if (!S.book || S.odSyncBusy || !odReady()) return;
   const tok = LS.get('od_tok', {}) || {}; if (!tok.access || !(tok.exp > Date.now() + 60000) && !tok.refresh) return;
   S.odSyncBusy = true;
   try { if (!(await odAccess())) return; const base = await odBase();
@@ -4059,9 +4068,11 @@ async function odSyncCheck() {
     if (!mj.eTag || (mj.eTag === LS.get('od_etag', '') && LS.get('od_tagname', '') === S.book.name)) return;
     const res = await fetch(mj['@microsoft.graph.downloadUrl']); if (!res.ok) return; const buf = await res.arrayBuffer(); const h = await bytesHash(buf);
     if (h && h === LS.get('syncHash', '')) { LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); return; }
+    let ost = ''; try { ost = lastSavedText(await Book.open(buf.slice(0), S.book.name)); } catch (e) { }
+    if (stampTime(ost) && stampTime(ost) + 60000 < stampTime(lastSavedText())) { LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); return; } // online älter: nichts laden, beim Speichern wird zusammengeführt
     if (S.unsaved || S.entry) { await snapshot('Vor dem Abgleich mit OneDrive'); await mergeFromFile(new File([buf], S.book.name), true); toast('Neuer Stand aus dem OneDrive mit deinen Einträgen zusammengeführt. Nichts überschrieben.', 7000); }
-    else { const v = S.view, pa = S.params; await snapshot('Vor dem Laden aus OneDrive'); await openBook(buf, S.book.name, true); LS.set('syncHash', h); if (v && v !== 'home') go(v, pa); toast(`Neuester Stand aus dem OneDrive geladen (${new Date(mj.lastModifiedDateTime).toLocaleString('de-DE')}).`, 6000); }
-    LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); render();
+    else { const v = S.view, pa = S.params; await snapshot('Vor dem Laden aus OneDrive'); await openBook(buf, S.book.name, true); LS.set('syncHash', h); if (v && v !== 'home') go(v, pa); toast(`Neuester Stand aus dem OneDrive geladen (${ost || new Date(mj.lastModifiedDateTime).toLocaleString('de-DE')}).`, 6000); try { await standPhotos(); } catch (e) { } }
+    LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); S.stand = null; render();
   } catch (e) { console.warn('odSyncCheck', e); } finally { S.odSyncBusy = false; }
 }
 async function odOpenLatest() {
@@ -4677,6 +4688,101 @@ function roomExcelButton() {
   const inp = el('input', { type: 'file', multiple: true, accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; if (!fs.length) return;
     const d = await importRoomExcels(fs); if (d.length) { toast(`✓ Übernommen: ${d.map(x => `Raum ${x.room} (${x.p} Punkte, ${x.f} Fotos)`).join(' · ')}`, 10000); render(); } } });
   return el('div', {}, inp, el('button', { class: 'btn block', onclick: () => inp.click() }, '📥 Raum-Excel mit markierten Fotos hochladen (Bestandsaufnahme)'));
+}
+</script>
+<script>/* ---------- Stand prüfen: Gerät, Ordner auf diesem PC, OneDrive online ----------
+   Leo (14.12.2026): „Immer beim Öffnen mit der aktuellen Excel anfangen. Schauen, ob das stimmt. Dann weiter.“
+   Maßstab ist „Zuletzt gespeichert“ (Projekt C19), nicht das Dateidatum: ein hängender OneDrive-Client liefert sonst alte Stände. */
+function stampTime(t) { const m = /(\d{1,2})\.(\d{1,2})\.(\d{4})\D+(\d{1,2}):(\d{2})/.exec(t || ''); return m ? new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]).getTime() : 0; }
+function odTokenOk() { const t = LS.get('od_tok', {}) || {}; return !!(t.access && (t.exp > Date.now() + 60000 || t.refresh)); }
+async function odQuiet() { // OneDrive nur, wenn schon angemeldet (keine Umleitung zur Anmeldung)
+  if (!odReady() || !odTokenOk()) return null; try { if (!(await odAccess())) return null; return await odBase(); } catch (e) { return null; } }
+async function odDownloadExcel(base, name, noCache) {
+  const mr = await odFetch(`${base}:/${odEnc(name)}?$select=name,eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl`); if (!mr.ok) return null; const mj = await mr.json();
+  const cache = LS.get('odStamp', {}) || {}; if (mj.eTag && cache.tag === mj.eTag && cache.name === name && !noCache) return { buf: null, cached: true, stamp: cache.stamp, t: stampTime(cache.stamp), eTag: mj.eTag, mod: mj.lastModifiedDateTime, name };
+  const res = await fetch(mj['@microsoft.graph.downloadUrl']); if (!res.ok) return null; const buf = await res.arrayBuffer();
+  let stamp = ''; try { stamp = lastSavedText(await Book.open(buf.slice(0), name)); } catch (e) { }
+  LS.set('odStamp', { tag: mj.eTag, name, stamp }); return { buf, stamp, t: stampTime(stamp), eTag: mj.eTag, mod: mj.lastModifiedDateTime, name };
+}
+async function standCheck(force) {
+  if (!S.book) return null; if (S.standP) return S.standP; if (!force && S.stand && Date.now() - S.stand.ts < 30000) return S.stand;
+  S.standP = standRun().finally(() => { S.standP = null; }); return S.standP;
+}
+async function standRun() {
+  S.standBusy = true; const name = S.book.name;
+  const R = { ts: Date.now(), geraet: { stamp: lastSavedText(), t: stampTime(lastSavedText()) }, ordner: { state: 'none' }, online: { state: 'none' } };
+  try {
+    const dir = window.showDirectoryPicker && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? await IDB.get('saveDir') : null;
+    if (dir) { let perm = 'prompt'; try { perm = await dir.queryPermission({ mode: 'readwrite' }); } catch (e) { }
+      if (perm !== 'granted') R.ordner = { state: 'click', name: dir.name };
+      else { try { const f = await (await dir.getFileHandle(name)).getFile(); let stamp = ''; try { stamp = lastSavedText(await Book.open(await f.arrayBuffer(), name)); } catch (e) { }
+        R.ordner = { state: 'ok', name: dir.name, stamp, t: stampTime(stamp), file: f, dir }; } catch (e) { R.ordner = { state: 'missing', name: dir.name }; } } }
+    if (odReady()) { const base = await odQuiet();
+      if (!base) R.online = { state: 'login' };
+      else { try { const x = await odDownloadExcel(base, name); R.online = x ? { state: 'ok', base, ...x } : { state: 'missing' }; } catch (e) { R.online = { state: 'error', msg: e.message }; } } }
+  } finally { S.standBusy = false; }
+  const cands = [['geraet', R.geraet.t], ['ordner', R.ordner.t || 0], ['online', R.online.t || 0]];
+  R.best = cands.reduce((a, b) => (b[1] > a[1] + 60000 ? b : a))[0];
+  R.ordnerAlt = R.ordner.t && R.online.t && R.ordner.t + 60000 < R.online.t; // OneDrive-Client auf diesem PC hängt
+  S.stand = R; return R;
+}
+async function standTake(src) {
+  const R = S.stand; const x = R[src]; if (!x) return;
+  const name = S.book.name; let buf;
+  if (src === 'online') { buf = x.buf; if (!buf) { const y = await odDownloadExcel(x.base, name, true); if (!y) { toast('OneDrive: Excel ließ sich nicht laden.', 6000); return; } buf = y.buf; } } else buf = await x.file.arrayBuffer();
+  await snapshot('Vor dem Übernehmen des neuesten Stands');
+  if (S.unsaved || S.entry) { await mergeFromFile(new File([buf], name), true); toast(`Neuester Stand (${x.stamp}) mit deinen offenen Einträgen zusammengeführt. Bitte 💾 drücken.`, 8000); }
+  else { const v = S.view, pa = S.params; await openBook(buf.slice(0), name, true); LS.set('syncHash', await bytesHash(buf)); if (v && v !== 'home' && v !== 'ichbin') go(v, pa); toast(`Neuester Stand geladen: ${x.stamp}`, 6000); }
+  if (src === 'online') { LS.set('od_etag', x.eTag || ''); LS.set('od_tagname', name); }
+  if (src === 'ordner') try { LS.set('syncMtime', x.file.lastModified); } catch (e) { }
+  await standPhotos();
+  S.stand = null; render();
+}
+async function standPhotos() {
+  // Fotos holen, die in der Excel stehen, aber auf dem Gerät fehlen: zuerst aus dem Ordner, sonst aus dem OneDrive online
+  let n = 0;
+  try { const dir = window.showDirectoryPicker ? await IDB.get('saveDir') : null; if (dir && (await dir.queryPermission({ mode: 'readwrite' })) === 'granted') n += await loadFolderPhotos(dir); } catch (e) { console.warn(e); }
+  try { n += await odFetchMissingPhotos(); } catch (e) { console.warn(e); }
+  if (n) toast(`${n} Fotos dazugeholt.`, 5000); return n;
+}
+async function odFetchMissingPhotos() {
+  const base = await odQuiet(); if (!base) return 0; const B = S.book; const want = [];
+  for (let r = 5; r <= 504; r++) { const nr = B.str('Bautagebuch', 'D' + r); if (!nr) continue; for (const fn of B.str('Bautagebuch', 'N' + r).split(/\n+/).map(x => x.trim()).filter(Boolean)) want.push([fn, 'Fotos_' + roomObj(nr).ordner]); }
+  let n = 0, i = 0; const todo = []; for (const [fn, folder] of want) { const p = await IDB.photo(fn); if (!p || p.copy) todo.push([fn, folder]); }
+  for (const [fn, folder] of todo) { i++; if (todo.length > 5 && i % 5 === 1) toast(`Hole Fotos aus dem OneDrive: ${i} von ${todo.length} …`, 4000);
+    try { const mr = await odFetch(`${base}:/${odEnc(folder + '/' + fn)}?$select=@microsoft.graph.downloadUrl`); if (!mr.ok) continue; const u = (await mr.json())['@microsoft.graph.downloadUrl']; const res = await fetch(u); if (!res.ok) continue;
+      const old = await IDB.photo(fn); await IDB.putPhoto({ name: fn, blob: await res.blob(), folder, room: old?.room || '', taken: old?.taken || Date.now(), by: old?.by || '', exported: true }); n++; } catch (e) { console.warn('Foto', fn, e); } }
+  return n;
+}
+async function odMergeOnlineNewer() {
+  // vor dem Speichern in den Ordner: liegt online ein neuerer Stand (z. B. vom Handy)? Dann zuerst zusammenführen.
+  const base = await odQuiet(); if (!base) return null;
+  const mr = await odFetch(`${base}:/${odEnc(S.book.name)}?$select=eTag`); if (!mr.ok) return base; const tag = (await mr.json()).eTag;
+  if (tag && tag === LS.get('od_etag', '') && LS.get('od_tagname', '') === S.book.name) return base;
+  const x = await odDownloadExcel(base, S.book.name, true); if (!x) return base;
+  if ((await bytesHash(x.buf)) !== LS.get('syncHash', '')) { toast(`Online liegt ein anderer Stand (${x.stamp || 'unbekannt'}). Ich führe ihn zuerst zusammen …`, 6000); await snapshot('Vor dem Zusammenführen mit OneDrive'); await mergeFromFile(new File([x.buf], S.book.name), true); }
+  LS.set('od_etag', x.eTag || ''); LS.set('od_tagname', S.book.name); return base;
+}
+function standCard(compact) {
+  // Anzeige: welcher Stand wo liegt, und ein Knopf zum neuesten
+  const box = el('div', { class: 'card stack' }, el('div', { class: 'small muted' }, '🔎 Prüfe, ob das der neueste Stand ist …'));
+  const fill = R => {
+    box.textContent = ''; if (!R) return;
+    const line = (lbl, x, extra) => el('div', { class: 'small' }, el('b', {}, lbl + ': '), x && x.stamp ? x.stamp : '–', extra || null);
+    const best = R.best; const ok = best === 'geraet';
+    box.append(ok ? el('div', { class: 'alert ok', style: 'margin:0' }, el('b', {}, '✓ Du hast den neuesten Stand. '), R.geraet.stamp ? `Zuletzt gespeichert ${R.geraet.stamp}.` : '')
+      : el('div', { class: 'alert warn stack' }, el('div', {}, el('b', {}, '⚠ Es gibt einen neueren Stand: '), `${R[best].stamp} (${best === 'online' ? 'OneDrive online' : 'Ordner ' + (R.ordner.name || '')}). Auf diesem Gerät: ${R.geraet.stamp || 'unbekannt'}.`),
+        el('button', { class: 'btn primary block', onclick: async e => { e.target.disabled = true; e.target.textContent = '⏳ Lade …'; try { await standTake(best); } finally { e.target.disabled = false; } } }, `⬇ Neuesten Stand übernehmen (${R[best].stamp})`)));
+    if (R.ordnerAlt) box.append(el('div', { class: 'alert warn' }, el('b', {}, '⚠ OneDrive auf diesem PC ist nicht aktuell. '), `Im Ordner liegt ${R.ordner.stamp}, online schon ${R.online.stamp}. Bitte unten rechts auf das OneDrive-Wolken-Symbol schauen (synchronisiert es? angemeldet?). Bis dahin nimmt die App den Online-Stand und speichert ihn auch online. Nicht „Aus Ordner laden“ drücken.`));
+    if (!compact || !ok) {
+      box.append(el('div', { class: 'stack', style: 'gap:2px' }, line('Auf diesem Gerät', R.geraet),
+        R.ordner.state === 'ok' ? line(`Ordner „${R.ordner.name}“ auf diesem PC`, R.ordner) : R.ordner.state === 'click' ? el('button', { class: 'btn block', onclick: async () => { const d = await IDB.get('saveDir'); if ((await d.requestPermission({ mode: 'readwrite' })) === 'granted') fill(await standCheck(true)); } }, `📁 Ordner „${R.ordner.name}“ mitprüfen`) : null,
+        R.online.state === 'ok' ? line('OneDrive online', R.online) : R.online.state === 'login' ? el('button', { class: 'btn block', onclick: () => odLogin('open') }, '☁️ Bei Microsoft anmelden und online mitprüfen') : null,
+        el('button', { class: 'back', style: 'align-self:flex-start', onclick: async () => { box.firstChild && (box.firstChild.textContent = '🔎 Prüfe …'); fill(await standCheck(true)); } }, '↻ Nochmal prüfen')));
+    }
+  };
+  if (S.stand && Date.now() - S.stand.ts < 30000) fill(S.stand); else standCheck().then(fill).catch(e => { box.textContent = ''; console.warn('standCheck', e); });
+  return box;
 }
 </script>
 </body></html>

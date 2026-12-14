@@ -2,6 +2,12 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.3 (14.12.2026) – Immer mit dem neuesten Stand starten
+- Neu „Stand prüfen“ auf der Startseite und bei „Wer bist du?“: vergleicht „Zuletzt gespeichert“ auf dem Gerät, im Ordner auf dem PC und im OneDrive online. Grün = neuester Stand. Sonst Knopf „Neuesten Stand übernehmen“ (mit offenen Einträgen wird zusammengeführt).
+- Warnung, wenn der OneDrive-Ordner auf dem PC hängt (Ordner älter als online). Ein älterer Ordnerstand wird nie mehr automatisch geladen; „Aus Ordner laden“ fragt nach.
+- Beim Übernehmen holt die App fehlende Fotos aus dem Ordner, sonst aus dem OneDrive online.
+- Speichern am PC: vorher wird ein neuerer Online-Stand zusammengeführt, danach wird die Excel zusätzlich direkt online abgelegt (wenn bei Microsoft angemeldet). So ist online immer aktuell, auch wenn OneDrive am PC hängt.
+
 ## 3.2.5 (14.12.2026) – Fehlerkorrektur
 - „Allgemein“ (ohne Raum) zeigt jetzt auch die bisherigen Einträge („Bisher allgemein, ohne Raum“). Sie waren gespeichert, wurden dort aber nicht angezeigt.
 

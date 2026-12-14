@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.3.1 (14.12.2026)';
+const APP_VERSION = '3.3.2 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2005,6 +2005,28 @@ async function saveBT(E, partial) {
   go('home');
   autoSave();
 }
+/* Angefangene Einträge (offen oder geparkt) beim Speichern immer mit in die Excel schreiben, damit sie auf anderen Geräten ankommen.
+   Sie bekommen eine Zeile (E.row) und werden beim Weitermachen dort aktualisiert. */
+function flushDrafts() {
+  const B = S.book; if (!B) return 0; let n = 0;
+  const one = E => { if (!entryHasContent(E)) return false; if ((E.by || S.me) !== S.me && E.by) return false;
+    const d = E.data || {}, z = d.zeit || {}; const t0 = new Date(E.start || Date.now());
+    // gemerkte Zeile nur nehmen, wenn sie noch zu diesem Eintrag passt (nach dem Laden einer anderen Excel können Zeilen verschoben sein)
+    const room = E.room === 'allgemein' ? 'allgemein' : E.room; const kA = dateSerial(t0), kB = timeSerial(t0.getHours(), t0.getMinutes());
+    const fits = x => x && B.str('Bautagebuch', 'D' + x) === room && (E.row && E.rowA == null && x === E.row || Math.abs((+B.get('Bautagebuch', 'A' + x) || 0) - (E.rowA ?? kA)) < 0.001 && Math.abs((+B.get('Bautagebuch', 'B' + x) || 0) - (E.rowB ?? kB)) < 0.0005);
+    if (E.row && !fits(E.row)) { E.row = null; for (let x = 5; x <= 504; x++) if (fits(x)) { E.row = x; break; } }
+    const r = E.row || B.nextFree('Bautagebuch', 'A', 5, 504); if (!r) return false; const beg = parseTimeStr(z.beginn), end = parseTimeStr(z.ende);
+    const miss = btMissing(d); const sum = E.summary || btSummary(E);
+    const keepR = E.row && /^abgeschlossen/i.test(B.str('Bautagebuch', 'R' + r));
+    B.setRow('Bautagebuch', r, { A: E.row ? B.get('Bautagebuch', 'A' + r) : dateSerial(t0), B: E.row ? B.get('Bautagebuch', 'B' + r) : timeSerial(t0.getHours(), t0.getMinutes()), D: E.room === 'allgemein' ? 'allgemein' : E.room, E: E.row ? (B.str('Bautagebuch', 'E' + r) || E.by || S.me) : (E.by || S.me),
+      F: d.stand || null, G: d.gemacht || null, H: (d.beteiligte || []).filter(Boolean).join(', ') || null, I: beg, J: end, K: +z.pause || null, M: d.probleme || null, N: (E.fotos || []).join('\n') || null,
+      O: keepR ? sum : `⚠ ANGEFANGEN, noch nicht abgeschlossen${miss.length ? ' (fehlt: ' + miss.map(k => BT_LABEL[k]).join(', ') + ')' : ''}. ${sum}`, Q: (E.fotos || []).filter(x => (E.notes || {})[x]).map(x => `${x}: ${E.notes[x]}`).join('\n') || null,
+      R: keepR ? B.str('Bautagebuch', 'R' + r) : 'unvollständig: angefangen, noch nicht abgeschlossen' });
+    E.row = r; E.rowA = +B.get('Bautagebuch', 'A' + r); E.rowB = +B.get('Bautagebuch', 'B' + r); n++; return true; };
+  const ds = LS.get('drafts', []) || []; let ch = false; for (const E of ds) if (one(E)) ch = true; if (ch) LS.set('drafts', ds);
+  if (S.entry && one(S.entry)) LS.set('entry', S.entry);
+  return n;
+}
 /* Unvollständigen Eintrag aus der Excel wieder öffnen und fertig machen */
 function resumeRow(row) {
   const B = S.book; const g = c => B.str('Bautagebuch', c + row); const t = c => { const v = B.get('Bautagebuch', c + row); return typeof v === 'number' ? serialToTimeStr(v) : (v || ''); };
@@ -2520,7 +2542,7 @@ async function writePath(dir, path, blob, overwrite) {
 }
 // „Zuletzt gespeichert“ steht in der Excel (Projekt B19/C19): wann und von wem. So sieht jeder, ob er den neuesten Stand hat.
 function stampSaved() { if (!S.book || !S.book.has('Projekt')) return; const d = new Date(); S.book.set('Projekt', 'B19', 'Zuletzt gespeichert (App)'); S.book.set('Projekt', 'C19', `${fmtDate(d)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')} · ${S.me || 'unbekannt'}`); }
-async function savedBytes() { stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
+async function savedBytes() { try { if (typeof flushDrafts === 'function') flushDrafts(); } catch (e) { console.warn('Entwürfe', e); } stampSaved(); const b = await S.book.bytes(); await IDB.set('wb', { bytes: b, name: S.book.name, ts: Date.now() }); return b; }
 function lastSavedText(b = S.book) { try { return b && b.has('Projekt') ? b.str('Projekt', 'C19') : ''; } catch (e) { return ''; } }
 /* ---------- Abgleich mit dem Projektordner ---------- */
 function usedPhotoNames() { const u = new Set(); const B = S.book; if (!B) return u; for (let r = 5; r <= 504; r++) for (const x of B.str('Bautagebuch', 'N' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); if (B.has('Anlieferungen')) for (let r = 5; r <= 1004; r++) for (const x of B.str('Anlieferungen', 'I' + r).split(/\n+/)) if (x.trim()) u.add(x.trim()); return u; }

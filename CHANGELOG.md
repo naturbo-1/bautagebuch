@@ -2,6 +2,19 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.4 (14.12.2026) – Schnell erfassen, Ordner und KI bleiben gemerkt
+- Neu auf der Startseite: 📷 Foto, 🎤 Sprechen, ✍️ Notiz. Ein Tipp, sofort auf dem Gerät gespeichert, auch ohne Internet.
+- Neu „📥 Eingang“: Alles, was noch keinem Raum gehört, steht dort als To-do. Gleich nach der Aufnahme oder später einem Raum geben, einzeln oder mehrere auf einmal. Nennt man im Text eine Raumnummer, schlägt die App den Raum vor.
+- Im Raum: An den Eintrag vom selben Tag hängen, sonst neuer Eintrag (fehlende Angaben optional, grau). Fotos werden in Raumname_Datum_Uhrzeit umbenannt, Originalqualität.
+- Kopfzeile nur noch: 🏠 Startseite, 💾 Speichern, Name. 📤 Planstand steht unter Speichern & Teilen.
+- „☰ Menü“ auf der Startseite: dort „📂 Excel / Paket hochladen“ (vom Kollegen oder Handy, wird zusammengeführt), Speichern, PDF, Plan, Einrichtung, KI.
+- Neues Excel-Blatt „Eingang“ (wird beim Zusammenführen mitgenommen, nichts doppelt).
+- Ohne Netz: Sprache als Tonaufnahme. Die App startet auch offline und speichert automatisch, sobald wieder Netz da ist.
+- Ordner bleibt gemerkt: Bei einem Speicherfehler (OneDrive synchronisiert, Datei offen) hat die App den Ordner bisher vergessen. Das passiert nicht mehr. Unter KI & Einstellungen steht der Ordner mit „Jetzt erlauben“ und „Anderen Ordner wählen“.
+- KI-Schlüssel bleibt gemerkt, auch bei anderem Namen oder anderer Excel, mit Sicherungskopie im Gerätespeicher.
+- Startseite ruhiger: seltene Kacheln im Menü, Lautsprecher-Knopf im Raum statt oben, keine Speicher-Warnung mehr (roter Punkt an 💾 reicht).
+- Aufgeräumt: doppelte Handy-Erkennung und doppelter KI-Speichercode zusammengelegt.
+
 ## 3.3.2 (14.12.2026) – Fehlerkorrektur angefangene Einträge
 - Angefangene, noch nicht mit „Speichern ✓“ abgeschlossene Einträge (offen oder geparkt) kommen bei jedem Speichern automatisch mit in die Excel („⚠ ANGEFANGEN, noch nicht abgeschlossen“). So kommen sie auch auf den anderen Geräten an.
 - Beim Weitermachen wird dieselbe Zeile aktualisiert, es entsteht kein doppelter Eintrag.

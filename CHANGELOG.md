@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.4.1 (14.12.2026) – Fehlerkorrektur
+- Zwei OneDrive-Speicherungen gleichzeitig (💾 gedrückt, während das automatische Speichern noch lief) laufen jetzt nacheinander. Vorher konnten sie sich in die Quere kommen.
+- Gesamtprüfung aller Abläufe mit nachgebauten Ordnern und OneDrive: PC-Ordner, Handy-OneDrive, Zusammenführen, gesperrte Excel (Zwischenstand), Stand-Kasten, angefangene Einträge, Allgemein, Mails, Paket hochladen, Bericht, Wochenbericht, ohne Netz. Alles ok.
+
 ## 3.4 (14.12.2026) – Schnell erfassen, Ordner und KI bleiben gemerkt
 - Neu auf der Startseite: 📷 Foto, 🎤 Sprechen, ✍️ Notiz. Ein Tipp, sofort auf dem Gerät gespeichert, auch ohne Internet.
 - Neu „📥 Eingang“: Alles, was noch keinem Raum gehört, steht dort als To-do. Gleich nach der Aufnahme oder später einem Raum geben, einzeln oder mehrere auf einmal. Nennt man im Text eine Raumnummer, schlägt die App den Raum vor.

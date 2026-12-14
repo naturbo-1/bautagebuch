@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.3 (14.12.2026)';
+const APP_VERSION = '3.3.1 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2623,7 +2623,7 @@ async function saveToFolderRun(choose) {
     try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
     const bytes = await savedBytes(); await writePath(dir, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(bytes));
     // zusätzlich direkt online ablegen (falls angemeldet): dann ist der Stand online aktuell, auch wenn OneDrive auf dem PC hängt
-    try { const ob = await odQuiet(); if (ob) { await odPut(ob, S.book.name, new Blob([bytes], { type: XLSX_MIME }), true); await odRememberTag(ob); LS.set('odStamp', { tag: LS.get('od_etag', ''), name: S.book.name, stamp: lastSavedText() }); } } catch (e) { console.warn('Online-Ablage', e); }
+    try { const ob = await odQuiet(); if (ob) { await odPutExcel(ob, new Blob([bytes], { type: XLSX_MIME })); await odRememberTag(ob); LS.set('odStamp', { tag: LS.get('od_etag', ''), name: S.book.name, stamp: lastSavedText() }); } } catch (e) { console.warn('Online-Ablage', e); }
     S.stand = null;
   }
   catch (e) {
@@ -4014,7 +4014,7 @@ async function odPut(base, rel, blob, replace) {
   if (blob.size > 200e6) throw new Error(rel + ' ist zu groß für den direkten Upload.');
   const r = await odFetch(`${base}:/${odEnc(rel)}:/content?@microsoft.graph.conflictBehavior=${replace ? 'replace' : 'fail'}`, { method: 'PUT', headers: { 'content-type': blob.type || 'application/octet-stream' }, body: blob });
   if (r.status === 409) return false;
-  if (!r.ok) { const j = await r.json().catch(() => ({})); throw new Error(rel + ': ' + (j.error?.message || r.status)); }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(rel + ': ' + (j.error?.message || r.status)); if (r.status === 423 || /locked/i.test(j.error?.message || '')) e.locked = true; throw e; }
   return true;
 }
 async function odSave(retry = true) {
@@ -4037,7 +4037,7 @@ async function odSave(retry = true) {
           await snapshot('Vor dem Zusammenführen mit OneDrive'); await mergeFromFile(new File([buf], S.book.name), true); } } }
     catch (e) { if (e.login) throw e; console.warn('OneDrive-Abgleich', e); toast('Abgleich mit OneDrive ging nicht (' + e.message + '). Ich speichere trotzdem, die alte Excel kommt vorher nach _Sicherungen.', 6000);
       try { const d = new Date(); await odFetch(`${base}:/${odEnc(S.book.name)}:/copy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: `${S.book.name.replace(/\.xlsx$/i, '')}_${isoDate(d)}_${pad(d.getHours())}-${pad(d.getMinutes())}_vor_Handy.xlsx` }) }); } catch (e2) { console.warn(e2); } }
-    const outB = await savedBytes(); await odPut(base, S.book.name, new Blob([outB], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(outB)); await odRememberTag(base);
+    const outB = await savedBytes(); const how = await odPutExcel(base, new Blob([outB], { type: XLSX_MIME })); LS.set('syncHash', await bytesHash(outB)); await odRememberTag(base);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
     const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.filter(f => !isSigImg(f.name, f.blob?.size)).map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf)), ...(await wbPendingJobs())];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
@@ -4048,7 +4048,7 @@ async function odSave(retry = true) {
     }
     for (const f of mf) f.sorted = true; ps.mailFiles = mf; await markExported(ps); await wbMarkExported(jobs.filter(j => j.wb).map(j => j.wb));
     const cp = (await IDB.photos()).filter(p => p.copy).length;
-    toast(`Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓`, 6000);
+    toast(how === 'zwischen' ? `Gesichert im OneDrive (_Zwischenstand, weil die Excel gerade gesperrt ist)${n ? ` und ${n} Dateien` : ''} ✓. Wird beim nächsten Öffnen übernommen.` : `Im OneDrive gespeichert: Excel${n ? ` und ${n} Dateien` : ''} ✓`, 10000);
     return true;
   } catch (e) {
     if (e.login) { await odLogin('save'); return null; }
@@ -4074,6 +4074,38 @@ async function odSyncCheck() {
     else { const v = S.view, pa = S.params; await snapshot('Vor dem Laden aus OneDrive'); await openBook(buf, S.book.name, true); LS.set('syncHash', h); if (v && v !== 'home') go(v, pa); toast(`Neuester Stand aus dem OneDrive geladen (${ost || new Date(mj.lastModifiedDateTime).toLocaleString('de-DE')}).`, 6000); try { await standPhotos(); } catch (e) { } }
     LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); S.stand = null; render();
   } catch (e) { console.warn('odSyncCheck', e); } finally { S.odSyncBusy = false; }
+}
+// Excel ins OneDrive. Ist sie gesperrt (am PC in Excel offen, OneDrive synchronisiert gerade), kurz warten und neu versuchen.
+// Geht es dann immer noch nicht: Stand als eigene Datei nach _Zwischenstand/. Die App übernimmt sie beim nächsten Öffnen von selbst.
+async function odPutExcel(base, blob) {
+  for (const wait of [0, 4000, 8000]) { if (wait) { toast(`Excel im OneDrive ist gerade gesperrt. Neuer Versuch in ${wait / 1000} s …`, wait); await new Promise(r => setTimeout(r, wait)); }
+    try { await odPut(base, S.book.name, blob, true); return 'ok'; } catch (e) { if (!e.locked) throw e; } }
+  const d = new Date(); const dev = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? 'Handy' : 'PC';
+  const rel = `_Zwischenstand/${S.book.name.replace(/\.xlsx$/i, '')}_${dev}_${safeName(S.me || '').slice(0, 20)}_${isoDate(d)}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.xlsx`;
+  await odPut(base, rel, blob, true);
+  toast('Die Excel im OneDrive ist gerade gesperrt (z. B. am PC offen). Dein Stand ist trotzdem sicher gespeichert (_Zwischenstand) und wird beim nächsten Öffnen automatisch übernommen.', 12000);
+  return 'zwischen';
+}
+async function odMergePending() {
+  // liegengebliebene Zwischenstände (gesperrte Excel) übernehmen, danach umbenennen in erledigt_… (nichts löschen)
+  const base = typeof odQuiet === 'function' ? await odQuiet() : null; if (!base || !S.book) return 0;
+  const r = await odFetch(`${base}:/_Zwischenstand:/children?$select=name,file,@microsoft.graph.downloadUrl&$top=999`); if (!r.ok) return 0; const j = await r.json();
+  const xs = (j.value || []).filter(x => x.file && /\.xlsx$/i.test(x.name) && !/^erledigt_/i.test(x.name)).sort((a, b) => a.name.localeCompare(b.name)); let n = 0;
+  for (const x of xs) { try { const res = await fetch(x['@microsoft.graph.downloadUrl']); if (!res.ok) continue; if (!n) await snapshot('Vor dem Übernehmen von Zwischenständen');
+      await mergeFromFile(new File([await res.arrayBuffer()], S.book.name), true); n++;
+      await odFetch(`${base}:/_Zwischenstand/${odEnc(x.name)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'erledigt_' + x.name }) }); } catch (e) { console.warn('Zwischenstand', x.name, e); } }
+  if (n) toast(`${n} Zwischenstand${n > 1 ? 'stände' : ''} aus dem OneDrive übernommen. Bitte 💾 drücken.`, 8000);
+  return n;
+}
+async function folderMergePending(dir) {
+  // dasselbe für den Ordner auf dem PC (z. B. bei Kollegen ohne Microsoft-Anmeldung)
+  let sd; try { sd = await dir.getDirectoryHandle('_Zwischenstand'); } catch (e) { return 0; } const xs = [];
+  for await (const [k, h] of sd.entries()) if (h.kind === 'file' && /\.xlsx$/i.test(k) && !/^erledigt_/i.test(k)) xs.push([k, h]);
+  xs.sort((a, b) => a[0].localeCompare(b[0])); let n = 0;
+  for (const [k, h] of xs) { try { if (!n) await snapshot('Vor dem Übernehmen von Zwischenständen'); await mergeFromFile(new File([await (await h.getFile()).arrayBuffer()], S.book.name), true); n++;
+      try { await h.move('erledigt_' + k); } catch (e) { await writePath(sd, 'erledigt_' + k, await h.getFile(), false); } } catch (e) { console.warn('Zwischenstand', k, e); } }
+  if (n) toast(`${n} Zwischenstand${n > 1 ? 'stände' : ''} aus dem Ordner übernommen. Bitte 💾 drücken.`, 8000);
+  return n;
 }
 async function odOpenLatest() {
   // Neueste Excel aus dem OneDrive-Ordner öffnen
@@ -4710,6 +4742,8 @@ async function standCheck(force) {
 }
 async function standRun() {
   S.standBusy = true; const name = S.book.name;
+  try { await odMergePending(); } catch (e) { console.warn(e); }
+  try { const d0 = window.showDirectoryPicker ? await IDB.get('saveDir') : null; if (d0 && (await d0.queryPermission({ mode: 'readwrite' })) === 'granted') await folderMergePending(d0); } catch (e) { console.warn(e); }
   const R = { ts: Date.now(), geraet: { stamp: lastSavedText(), t: stampTime(lastSavedText()) }, ordner: { state: 'none' }, online: { state: 'none' } };
   try {
     const dir = window.showDirectoryPicker && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) ? await IDB.get('saveDir') : null;

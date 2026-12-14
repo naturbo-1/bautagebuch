@@ -2,6 +2,11 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.3.1 (14.12.2026) – Fehlerkorrektur „Datei gesperrt“
+- Ist die Excel im OneDrive gesperrt (am PC in Excel offen oder OneDrive synchronisiert gerade), versucht die App es nach 4 und 8 Sekunden erneut.
+- Geht es dann immer noch nicht, legt sie den Stand als eigene Datei in _Zwischenstand/ ab. Nichts geht verloren.
+- Beim nächsten Öffnen (Stand prüfen) übernimmt die App Zwischenstände automatisch, online und aus dem Ordner am PC, und benennt sie in „erledigt_…“ um. Es wird nichts gelöscht.
+
 ## 3.3 (14.12.2026) – Immer mit dem neuesten Stand starten
 - Neu „Stand prüfen“ auf der Startseite und bei „Wer bist du?“: vergleicht „Zuletzt gespeichert“ auf dem Gerät, im Ordner auf dem PC und im OneDrive online. Grün = neuester Stand. Sonst Knopf „Neuesten Stand übernehmen“ (mit offenen Einträgen wird zusammengeführt).
 - Warnung, wenn der OneDrive-Ordner auf dem PC hängt (Ordner älter als online). Ein älterer Ordnerstand wird nie mehr automatisch geladen; „Aus Ordner laden“ fragt nach.

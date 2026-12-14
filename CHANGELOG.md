@@ -2,6 +2,9 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.2.2 (14.12.2026) – Fehlerkorrektur OneDrive
+- Der Abgleich vor dem Speichern lädt die OneDrive-Excel jetzt über den Download-Link (statt /content). Er hat höchstens 20 bzw. 60 Sekunden Zeit. Klappt der Abgleich nicht, wird trotzdem gespeichert, und die alte Excel wird vorher im OneDrive kopiert.
+
 ## 3.2.1 (14.12.2026) – Fehlerkorrektur OneDrive
 - Speichern ins OneDrive (z. B. am Handy) überschreibt die Excel nicht mehr blind. Liegt dort ein anderer Stand (z. B. vom PC), wird er zuerst nach _Sicherungen/ kopiert und dann zusammengeführt. Erst danach wird gespeichert.
 - „Neueste Excel aus OneDrive laden“ führt zusammen, wenn das Gerät ungespeicherte Einträge hat.

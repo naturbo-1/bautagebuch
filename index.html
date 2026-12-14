@@ -1308,9 +1308,7 @@ function header() {
     el('img', { src: LOGO, alt: 'naturbo', onclick: () => go('home'), style: 'cursor:pointer' }),
     el('div', { class: 'meta' }, el('b', { text: p.name || 'Neues Bauvorhaben' }), `${WTAG[S.date.getDay()].slice(0, 2)} ${fmtDate(S.date)} · KW ${isoWeek(S.date)}`),
     el('button', { class: 'hbtn' + (S.view === 'home' ? ' on' : ''), title: 'Startseite', 'aria-label': 'Startseite', onclick: () => go('home') }, '🏠'),
-    el('button', { class: 'hbtn cam', title: 'Foto (1 Tipp, landet im Eingang oder im offenen Raum)', 'aria-label': 'Foto', onclick: qkPhoto }, '📷'),
     el('button', { class: 'hbtn' + (S.unsaved ? ' dirty' : ''), title: 'Alles speichern', 'aria-label': 'Alles speichern', onclick: quickSave }, '💾'),
-    el('button', { class: 'hbtn', title: 'Planstand teilen (ZIP mit allem)', 'aria-label': 'Planstand teilen', onclick: quickShare }, '📤'),
     el('button', { class: 'who', onclick: () => go('ichbin') }, S.me ? S.me.split(' ')[0] : 'Ich bin …'));
 }
 async function quickSave(e) {
@@ -1601,11 +1599,12 @@ VIEWS.home = () => {
     tile('✉️', 'Mails', (() => { const ms = readMails(S.book); const c = ms.filter(m => m.aenderung).length; return ms.length ? `${ms.length}${c ? ` · ${c} Änderungen` : ''}` : 'anheften'; })(), () => go('mails')),
     tile('📄', 'Wochenbericht', 'PDF zum Einreichen', () => go('woche'))));
   // Seltenes zusammengeklappt
-  box.append(el('details', { class: 'more' }, el('summary', {}, 'Mehr: PDF, Bauzeitenplan, Speichern, Einrichtung, KI'),
+  box.append(el('details', { class: 'more' }, el('summary', {}, '☰ Menü: Excel hochladen, Speichern, PDF, Plan, Einrichtung, KI'),
     el('div', { class: 'grid', style: 'margin-top:10px' },
+      uploadButton(),
       tile('🖨', 'PDF / Bericht', isBoss() ? 'Chef, Gewerk, Kollege' : 'deine Einträge', () => go('bericht')),
       canSee(3) ? tile('📅', 'Bauzeitenplan', 'Kalender nach KW', () => go('plan')) : null,
-      tile('💾', 'Speichern & Teilen', 'Ordner, OneDrive, Paket', () => go('export')),
+      tile('💾', 'Speichern & Teilen', 'Ordner, OneDrive, 📤 Planstand', () => go('export')),
       tile('🚗', am ? 'Rückfahrt' : 'Hinfahrt', 'die andere Richtung', () => go('fahrt', { fahrt: am ? 'Rückfahrt' : 'Hinfahrt' })),
       isBoss() ? tile('🏗', 'Projekt einrichten', 'Räume, Personen, Zugänge', () => go('setup')) : null,
       tile('⚙️', 'KI & Einstellungen', kiLabel(), () => go('ki')))));
@@ -2742,6 +2741,7 @@ VIEWS.export = () => {
     } }, '📦 Paket speichern: Excel + neue Fotos (ZIP)'),
     el('button', { class: 'btn big block', onclick: async () => { if (await saveFile(S.book.name, async () => new Blob([await savedBytes()], { type: XLSX_MIME }))) { S.unsaved = 0; LS.set('unsaved', 0); toast('Excel gespeichert ✓'); } } }, '📄 Nur Excel speichern'),
     el('p', { class: 'small muted' }, 'Tipp: Die Excel heißt wie vorher. Leg sie in den Projektordner (Server/OneDrive) und ersetze die alte. Die Fotos aus dem Paket kommen in die Raumordner.'));
+  box.append(el('button', { class: 'btn big block', onclick: quickShare }, '📤 Planstand komplett (Excel + alle Fotos + Mails als ZIP)'));
   box.append(snapsCard());
   if (window.showDirectoryPicker && LS.get('saveDirName', '')) box.append(oldDirsCard());
   if (navigator.canShare) box.append(el('button', { class: 'btn big block', onclick: async () => {
@@ -5082,13 +5082,12 @@ function quickBar(showIn = true) {
       el('button', { class: 'qbtn', onclick: qkPhoto }, el('b', {}, '📷'), el('span', {}, 'Foto')),
       el('button', { class: 'qbtn', onclick: () => qkNote('voice') }, el('b', {}, '🎤'), el('span', {}, 'Sprechen')),
       el('button', { class: 'qbtn', onclick: () => qkNote('text') }, el('b', {}, '✍️'), el('span', {}, 'Notiz'))),
-    n ? el('button', { class: 'btn block einbar', onclick: () => go('eingang') }, `📥 Eingang: ${n} offen · auf Räume verteilen`) : null,
-    showIn ? uploadButton() : null);
+    n ? el('button', { class: 'btn block einbar', onclick: () => go('eingang') }, `📥 Eingang: ${n} offen · auf Räume verteilen`) : null);
 }
 // Fester, klarer Platz zum Hochladen: Excel oder Paket (ZIP) von Kollegen/Handy. Wird zusammengeführt, nichts überschrieben.
 function uploadButton() {
   const inp = el('input', { type: 'file', accept: '.zip,.xlsx,application/zip', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await mergeFromFile(f); } });
-  return el('div', {}, inp, el('button', { class: 'btn block upbtn', onclick: () => inp.click() }, '📂 Excel / Paket hochladen (vom Kollegen oder Handy)'));
+  return el('div', { style: 'display:contents' }, inp, el('button', { class: 'tile upbtn', onclick: () => inp.click() }, el('b', {}, '📂 Excel / Paket hochladen'), el('span', {}, 'vom Kollegen oder Handy, wird zusammengeführt')));
 }
 
 /* ---------- Eingang (To-do: noch keinem Raum zugeordnet) ---------- */

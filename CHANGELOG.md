@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.2.4 (14.12.2026) – Fehlerkorrektur Zusammenführen
+- Beim Zusammenführen (OneDrive, Ordner, Paket) werden jetzt auch geänderte Felder vorhandener Einträge übernommen: Stand, Gemacht, Beteiligte, Probleme, Fotos, Zusammenfassung, Foto-Notizen werden vereinigt, nie ersetzt. Vorher kamen nur neue Einträge mit, Bemerkungen aus den Raum-Excels konnten vom Handy-Stand verdrängt werden.
+- Handy: Beim Öffnen und bei jeder Rückkehr in die App prüft sie, ob im OneDrive ein neuerer Stand liegt (z. B. vom PC), und lädt ihn bzw. führt ihn mit offenen Einträgen zusammen.
+
 ## 3.2.3 (14.12.2026) – Fehlerkorrektur Handy
 - 💾 am Handy speichert jetzt direkt ins OneDrive (wie „Speichern & Teilen → OneDrive“), auch wenn auf dem Gerät mal ein Ordner gemerkt war. Am PC bleibt der Ordner zuerst; geht der nicht, kommt OneDrive dran.
 - Auto-Speichern nach einem Eintrag nutzt am Handy ebenfalls OneDrive.

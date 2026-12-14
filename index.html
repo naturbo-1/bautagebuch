@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.2.3 (14.12.2026)';
+const APP_VERSION = '3.2.4 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2977,8 +2977,8 @@ async function boot() {
   if (S.book && /^Test_/.test(S.book.name) && typeof EGG_B64 !== 'undefined' && EGG_B64) { await openProjekt(); return; }
   if (S.book && /^Test_Projekt/.test(S.book.name)) loadBeispielFotos();
   window.addEventListener('beforeunload', e => { if (S.unsaved > 0) { e.preventDefault(); e.returnValue = ''; } });
-  setTimeout(syncCheck, 400);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncCheck(); });
+  setTimeout(() => { syncCheck(); odSyncCheck(); }, 400);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { syncCheck(); odSyncCheck(); } });
 }
 document.addEventListener('DOMContentLoaded', boot);
 
@@ -3030,17 +3030,31 @@ VIEWS.uebersicht = () => {
 
 /* ---------- Paket von Kollegen übernehmen (Einträge zusammenführen, nichts überschreiben) ---------- */
 const MERGE_COLS = Array.from({ length: 26 }, (_, i) => colLet(i + 1));
-function mergeRows(B, O, sheet, from, to, keyCols, firstCol = 'A') {
+// Textfelder zweier Fassungen desselben Eintrags vereinigen: nichts geht verloren
+function unionText(a, b) {
+  a = String(a ?? '').trim(); b = String(b ?? '').trim(); if (!b) return a; if (!a) return b;
+  const n = t => t.replace(/\s+/g, ' ').trim().toLowerCase(); if (n(a) === n(b) || n(a).includes(n(b))) return a; if (n(b).includes(n(a))) return b;
+  const la = a.split(/\n+/); const have = new Set(la.map(n)); const add = b.split(/\n+/).filter(l => l.trim() && !have.has(n(l)));
+  return add.length ? [...la, ...add].join('\n') : a;
+}
+const UNION_COLS = { Bautagebuch: ['F', 'G', 'H', 'M', 'N', 'O', 'Q', 'S'] };
+function mergeRows(B, O, sheet, from, to, keyCols, firstCol = 'A', counter) {
   if (!B.has(sheet) || !O.has(sheet)) return 0;
   const key = (X, r) => keyCols.map(c => { const v = X.get(sheet, c + r); return typeof v === 'number' ? v.toFixed(4) : String(v ?? '').trim().toLowerCase(); }).join('|');
-  const have = new Set(); for (let r = from; r <= to; r++) if (B.str(sheet, firstCol + r)) have.add(key(B, r));
+  const have = new Map(); for (let r = from; r <= to; r++) if (B.str(sheet, firstCol + r)) have.set(key(B, r), r);
   let n = 0;
   for (let r = from; r <= to; r++) {
     if (!O.str(sheet, firstCol + r)) continue;
-    const k = key(O, r); if (have.has(k)) continue;
+    const k = key(O, r);
+    if (have.has(k)) { // gleicher Eintrag: geänderte/ergänzte Felder übernehmen (vereinigen, nie ersetzen)
+      const t = have.get(k); let ch = false;
+      for (const c of UNION_COLS[sheet] || []) { if (B.isFormula(sheet, c + t)) continue; const bv = B.str(sheet, c + t), ov = O.str(sheet, c + r); const u = unionText(bv, ov); if (u !== bv.trim()) { B.set(sheet, c + t, u); ch = true; } }
+      if (sheet === 'Bautagebuch') { const br = B.str(sheet, 'R' + t), orr = O.str(sheet, 'R' + r); if (/^abgeschlossen/i.test(orr) && !/^abgeschlossen/i.test(br)) { B.set(sheet, 'R' + t, orr); ch = true; } for (const c of ['I', 'J', 'K']) if (B.get(sheet, c + t) == null && O.get(sheet, c + r) != null) { B.set(sheet, c + t, O.get(sheet, c + r)); ch = true; } }
+      if (ch && counter) counter.upd = (counter.upd || 0) + 1;
+      continue; }
     const t = B.nextFree(sheet, firstCol, from, to); if (!t) break;
     for (const c of MERGE_COLS) { if (O.isFormula(sheet, c + r) || B.isFormula(sheet, c + t)) continue; const v = O.get(sheet, c + r); if (v != null && v !== '') B.set(sheet, c + t, v); }
-    have.add(k); n++;
+    have.set(k, t); n++;
   }
   return n;
 }
@@ -3059,7 +3073,7 @@ async function mergeFromFile(f, quiet) {
   const c = {};
   c.pers = mergeRows(B, O, 'Personen', 5, 154, ['A']);
   c.raum = mergeRows(B, O, 'Räume', 5, 154, ['A']);
-  c.bt = mergeRows(B, O, 'Bautagebuch', 5, 504, ['A', 'B', 'D', 'E']);
+  c.bt = mergeRows(B, O, 'Bautagebuch', 5, 504, ['A', 'B', 'D', 'E'], 'A', c);
   c.anw = mergeRows(B, O, 'Anwesenheit', 5, 1004, ['A', 'E', 'H', 'I', 'K']);
   c.fahrt = mergeRows(B, O, 'Fahrten', 5, 504, ['A', 'B', 'C', 'D']);
   c.plan = mergeRows(B, O, 'Bauzeitenplan', 8, 67, ['C', 'F'], 'C');
@@ -3086,7 +3100,7 @@ async function mergeFromFile(f, quiet) {
   c.foto = zipRef ? await zipPhotos(zipRef, false) : 0;
   try { for (const [name, fe] of await O.embeddedPhotos()) { if (await IDB.photo(name)) continue; const blob = new Blob([await fe.async('arraybuffer')], { type: 'image/jpeg' }); await IDB.putPhoto({ name, blob, folder: 'Fotos_' + name.replace(/_\d{4}-\d{2}-\d{2}_.*$/, ''), room: '', taken: 0, by: '', exported: true, copy: true }); } } catch (e) { }
   S.model = readModel(B);
-  const total = c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum + c.mail + c.anl;
+  const total = (c.upd || 0) + c.bt + c.anw + c.fahrt + c.plan + c.prot + c.pers + c.raum + c.mail + c.anl;
   const msg = total || c.foto ? `Übernommen: ${c.bt} Bautagebuch-Einträge, ${c.prot} Protokolle, ${c.fahrt} Fahrten, ${c.foto} Fotos${c.mail ? ', ' + c.mail + ' Mails' : ''}${c.pers ? ', ' + c.pers + ' Personen' : ''}${c.raum ? ', ' + c.raum + ' Räume' : ''}. Bitte danach „Paket speichern“.` : 'Nichts Neues im Paket, alles war schon da.';
   if (total) await commit(quiet ? null : msg); else if (!quiet) toast(msg, 7000);
   if (total && !quiet) toast(msg, 8000);
@@ -4014,7 +4028,7 @@ async function odSave(retry = true) {
           await snapshot('Vor dem Zusammenführen mit OneDrive'); await mergeFromFile(new File([buf], S.book.name), true); } } }
     catch (e) { if (e.login) throw e; console.warn('OneDrive-Abgleich', e); toast('Abgleich mit OneDrive ging nicht (' + e.message + '). Ich speichere trotzdem, die alte Excel kommt vorher nach _Sicherungen.', 6000);
       try { const d = new Date(); await odFetch(`${base}:/${odEnc(S.book.name)}:/copy`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: `${S.book.name.replace(/\.xlsx$/i, '')}_${isoDate(d)}_${pad(d.getHours())}-${pad(d.getMinutes())}_vor_Handy.xlsx` }) }); } catch (e2) { console.warn(e2); } }
-    const outB = await savedBytes(); await odPut(base, S.book.name, new Blob([outB], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(outB));
+    const outB = await savedBytes(); await odPut(base, S.book.name, new Blob([outB], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(outB)); await odRememberTag(base);
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
     const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.filter(f => !isSigImg(f.name, f.blob?.size)).map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf)), ...(await wbPendingJobs())];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
@@ -4034,13 +4048,29 @@ async function odSave(retry = true) {
     toast('OneDrive: ' + e.message + ' (Angemeldet als ' + (LS.get('od_tok', {})?.user || '?') + '. KI & Einstellungen → OneDrive → Abmelden und mit dem Konto anmelden, dem der Ordner gehört.)', 12000); return false;
   }
 }
+async function odRememberTag(base) { try { const r = await odFetch(`${base}:/${odEnc(S.book.name)}?$select=eTag`); if (r.ok) { LS.set('od_etag', (await r.json()).eTag || ''); LS.set('od_tagname', S.book.name); } } catch (e) { } }
+async function odSyncCheck() {
+  // Handy/ohne Ordner: beim Start und bei Rückkehr prüfen, ob im OneDrive ein neuerer Stand liegt (z. B. vom PC). Nur mit gültiger Anmeldung, ohne Login-Umleitung.
+  if (!S.book || S.odSyncBusy || !odReady()) return; if (window.showDirectoryPicker && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && await IDB.get('saveDir')) return;
+  const tok = LS.get('od_tok', {}) || {}; if (!tok.access || !(tok.exp > Date.now() + 60000) && !tok.refresh) return;
+  S.odSyncBusy = true;
+  try { if (!(await odAccess())) return; const base = await odBase();
+    const mr = await odFetch(`${base}:/${odEnc(S.book.name)}?$select=eTag,lastModifiedDateTime,@microsoft.graph.downloadUrl`); if (!mr.ok) return; const mj = await mr.json();
+    if (!mj.eTag || (mj.eTag === LS.get('od_etag', '') && LS.get('od_tagname', '') === S.book.name)) return;
+    const res = await fetch(mj['@microsoft.graph.downloadUrl']); if (!res.ok) return; const buf = await res.arrayBuffer(); const h = await bytesHash(buf);
+    if (h && h === LS.get('syncHash', '')) { LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); return; }
+    if (S.unsaved || S.entry) { await snapshot('Vor dem Abgleich mit OneDrive'); await mergeFromFile(new File([buf], S.book.name), true); toast('Neuer Stand aus dem OneDrive mit deinen Einträgen zusammengeführt. Nichts überschrieben.', 7000); }
+    else { const v = S.view, pa = S.params; await snapshot('Vor dem Laden aus OneDrive'); await openBook(buf, S.book.name, true); LS.set('syncHash', h); if (v && v !== 'home') go(v, pa); toast(`Neuester Stand aus dem OneDrive geladen (${new Date(mj.lastModifiedDateTime).toLocaleString('de-DE')}).`, 6000); }
+    LS.set('od_etag', mj.eTag); LS.set('od_tagname', S.book.name); render();
+  } catch (e) { console.warn('odSyncCheck', e); } finally { S.odSyncBusy = false; }
+}
 async function odOpenLatest() {
   // Neueste Excel aus dem OneDrive-Ordner öffnen
   if (!odReady()) { toast('OneDrive ist noch nicht eingerichtet (KI & Einstellungen → OneDrive).', 6000); return; }
   if (!(await odAccess())) { await odLogin('open'); return; }
   try {
     const base = await odBase(); toast('Hole die Excel aus dem OneDrive …', 5000);
-    const r = await odFetch(`${base}/children?$select=name,lastModifiedDateTime,file,@microsoft.graph.downloadUrl&$top=999`); const j = await r.json();
+    const r = await odFetch(`${base}/children?$select=name,lastModifiedDateTime,eTag,file,@microsoft.graph.downloadUrl&$top=999`); const j = await r.json();
     if (!r.ok) throw new Error(j.error?.message || r.status);
     const xs = (j.value || []).filter(x => x.file && /\.xlsx$/i.test(x.name) && !/^~\$/.test(x.name));
     if (!xs.length) { toast('Im OneDrive-Ordner liegt keine Excel.', 6000); return; }
@@ -4051,7 +4081,7 @@ async function odOpenLatest() {
     if (S.unsaved && S.book && x.name === S.book.name) { // ungespeicherte Einträge auf dem Gerät: zusammenführen statt ersetzen
       await snapshot('Vor dem Laden aus OneDrive'); await mergeFromFile(new File([buf], x.name), true);
       toast(`OneDrive-Stand übernommen und mit diesem Gerät zusammengeführt. Bitte 💾 drücken.`, 8000); return; }
-    await openBook(buf, x.name); LS.set('syncHash', await bytesHash(buf));
+    await openBook(buf, x.name); LS.set('syncHash', await bytesHash(buf)); LS.set('od_etag', x.eTag || ''); LS.set('od_tagname', x.name);
     toast(`Aus dem OneDrive geladen: ${x.name} (Stand ${new Date(x.lastModifiedDateTime).toLocaleString('de-DE')})`, 6000);
   } catch (e) { if (e.login) { await odLogin('open'); return; } toast('OneDrive: ' + e.message, 9000); }
 }

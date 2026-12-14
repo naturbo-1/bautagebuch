@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.2.1 (14.12.2026) – Fehlerkorrektur OneDrive
+- Speichern ins OneDrive (z. B. am Handy) überschreibt die Excel nicht mehr blind. Liegt dort ein anderer Stand (z. B. vom PC), wird er zuerst nach _Sicherungen/ kopiert und dann zusammengeführt. Erst danach wird gespeichert.
+- „Neueste Excel aus OneDrive laden“ führt zusammen, wenn das Gerät ungespeicherte Einträge hat.
+
 ## 3.2 (14.12.2026) – Wochenbericht ausführlicher
 - Neue Bausteine zum Antippen: Protokolle der Woche, offene Aufgaben/Zusagen (überfällige rot), Bauzeitenplan der Woche mit Verzug, Ausblick nächste Woche, Schriftverkehr der Woche, Notizen unter den Fotos.
 - „➕ Einzelne Punkte hinzufügen“: Liste mit Suche über Protokollpunkte, Mails, Raumeinträge (auch frühere Wochen) und Bauzeitenplan. Häkchen setzen, die Punkte kommen unter „Weitere Punkte“ in den Bericht. Die Auswahl bleibt je Woche gespeichert.

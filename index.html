@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.2 (14.12.2026)';
+const APP_VERSION = '3.2.1 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -3999,7 +3999,15 @@ async function odSave(retry = true) {
   try {
     const base = await odBase(); toast('Speichere ins OneDrive …', 4000);
     try { mailLinksUpdate(S.book); } catch (e) { console.warn('Mail-Links', e); }
-    await odPut(base, S.book.name, new Blob([await savedBytes()], { type: XLSX_MIME }), true);
+    // Liegt im OneDrive ein anderer Stand (z. B. vom PC), erst sichern und zusammenführen, dann ersetzen. Nie blind überschreiben.
+    try { const rr = await odFetch(`${base}:/${odEnc(S.book.name)}:/content`);
+      if (rr.ok) { const buf = await rr.arrayBuffer(); const h = await bytesHash(buf);
+        if (h && h !== LS.get('syncHash', '')) { const d = new Date();
+          await odPut(base, `_Sicherungen/${S.book.name.replace(/\.xlsx$/i, '')}_${isoDate(d)}_${pad(d.getHours())}-${pad(d.getMinutes())}-${pad(d.getSeconds())}.xlsx`, new Blob([buf], { type: XLSX_MIME }), false);
+          toast('Im OneDrive liegt ein anderer Stand. Ich führe ihn zuerst zusammen …', 6000);
+          await snapshot('Vor dem Zusammenführen mit OneDrive'); await mergeFromFile(new File([buf], S.book.name), true); } } }
+    catch (e) { if (e.login) throw e; console.warn('OneDrive-Abgleich', e); }
+    const outB = await savedBytes(); await odPut(base, S.book.name, new Blob([outB], { type: XLSX_MIME }), true); LS.set('syncHash', await bytesHash(outB));
     const ps = (await IDB.photos()).filter(p => !p.copy); const mf = await MailFiles.all();
     const jobs = [...ps.map(p => ({ rel: `${p.folder}/${p.name}`, blob: p.blob })), ...mf.filter(f => !isSigImg(f.name, f.blob?.size)).map(f => ({ rel: diskRel(f), blob: f.blob })), ...(await sortedJobs(mf)), ...(await wbPendingJobs())];
     const dirs = {}; for (const j of jobs) { const d = j.rel.split('/').slice(0, -1).join('/'); (dirs[d] = dirs[d] || []).push(j); }
@@ -4032,8 +4040,11 @@ async function odOpenLatest() {
     const want = S.book && xs.find(x => x.name === S.book.name); const x = want || xs.sort((a, b) => b.lastModifiedDateTime.localeCompare(a.lastModifiedDateTime))[0];
     const url = x['@microsoft.graph.downloadUrl']; const res = url ? await fetch(url) : await odFetch(`${base}:/${odEnc(x.name)}:/content`);
     if (!res.ok) throw new Error('Download ' + res.status);
-    if (S.unsaved && !confirmBox(`${S.unsaved} Änderungen auf diesem Gerät sind noch nicht gespeichert. Trotzdem die Excel aus dem OneDrive laden?`)) return;
-    await openBook(await res.arrayBuffer(), x.name);
+    const buf = await res.arrayBuffer();
+    if (S.unsaved && S.book && x.name === S.book.name) { // ungespeicherte Einträge auf dem Gerät: zusammenführen statt ersetzen
+      await snapshot('Vor dem Laden aus OneDrive'); await mergeFromFile(new File([buf], x.name), true);
+      toast(`OneDrive-Stand übernommen und mit diesem Gerät zusammengeführt. Bitte 💾 drücken.`, 8000); return; }
+    await openBook(buf, x.name); LS.set('syncHash', await bytesHash(buf));
     toast(`Aus dem OneDrive geladen: ${x.name} (Stand ${new Date(x.lastModifiedDateTime).toLocaleString('de-DE')})`, 6000);
   } catch (e) { if (e.login) { await odLogin('open'); return; } toast('OneDrive: ' + e.message, 9000); }
 }

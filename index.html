@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.2.4 (14.12.2026)';
+const APP_VERSION = '3.2.5 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1780,7 +1780,7 @@ async function editEntry(row) {
 }
 function historyCard(nr) {
   const h = roomHistory(nr); if (!h.length) return null;
-  const box = el('details', { class: 'card', open: true }, el('summary', {}, el('b', {}, `Bisher in diesem Raum (${h.length})`)));
+  const box = el('details', { class: 'card', open: true }, el('summary', {}, el('b', {}, nr === 'allgemein' ? `Bisher allgemein, ohne Raum (${h.length})` : `Bisher in diesem Raum (${h.length})`)));
   for (const e of h) {
     const th = el('div', { class: 'thumbs' });
     (async () => { let miss = 0; for (const n of e.fotos) { const p = await IDB.photo(n); if (!p) { miss++; continue; } th.append(el('figure', { onclick: () => showPhoto(p, e.row, e.notes[n]) }, el('img', { src: URL.createObjectURL(p.blob), alt: n, loading: 'lazy' }), el('figcaption', {}, n.replace(/^.*_\d{4}-\d{2}-\d{2}_/, '').replace(/\.\w+$/, '').replace(/-/g, ':')))); }
@@ -1930,7 +1930,7 @@ VIEWS.eintrag = () => {
   const miss = btMissing(E.data);
   const finish = E.mode === 'gefuehrt' ? null : bottomBar(el('button', { class: 'btn', onclick: () => go('home') }, 'Später'),
     el('button', { class: 'btn primary', onclick: () => go('btfertig') }, miss.length ? `Fertig? (${miss.length} fehlen)` : 'Fertig →'));
-  const hist = E.room !== 'allgemein' ? historyCard(E.room) : null;
+  const hist = historyCard(E.room);
   if (hist) hist.classList.add('rg-hist');
   const main = el('div', { class: 'rg-main stack' }, photoCard(E), hist, tabs, cap, finish);
   const chg = E.room !== 'allgemein' ? (roomMailCard(E.room) || el('div', { class: 'card small muted rg-none' }, 'Keine Änderungen oder Mails zu diesem Raum.')) : null;

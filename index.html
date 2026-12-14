@@ -299,6 +299,8 @@ details.more[open]>summary{color:inherit}
 .lightbox .card{color:var(--fg)}
 .lightbox .card .thumbs img{max-height:110px}
 .einitem .row>input,.einitem .row>.back{flex:0 0 auto}
+.upbtn{font-weight:600}
+header.top .hbtn.on{background:var(--hi);border-color:var(--hi)}
 </style></head><body><div id="app"></div><div id="report"></div><noscript>Bitte JavaScript erlauben.</noscript>
 <script>/*!
 
@@ -1305,6 +1307,7 @@ function header() {
   return el('header', { class: 'top' },
     el('img', { src: LOGO, alt: 'naturbo', onclick: () => go('home'), style: 'cursor:pointer' }),
     el('div', { class: 'meta' }, el('b', { text: p.name || 'Neues Bauvorhaben' }), `${WTAG[S.date.getDay()].slice(0, 2)} ${fmtDate(S.date)} · KW ${isoWeek(S.date)}`),
+    el('button', { class: 'hbtn' + (S.view === 'home' ? ' on' : ''), title: 'Startseite', 'aria-label': 'Startseite', onclick: () => go('home') }, '🏠'),
     el('button', { class: 'hbtn cam', title: 'Foto (1 Tipp, landet im Eingang oder im offenen Raum)', 'aria-label': 'Foto', onclick: qkPhoto }, '📷'),
     el('button', { class: 'hbtn' + (S.unsaved ? ' dirty' : ''), title: 'Alles speichern', 'aria-label': 'Alles speichern', onclick: quickSave }, '💾'),
     el('button', { class: 'hbtn', title: 'Planstand teilen (ZIP mit allem)', 'aria-label': 'Planstand teilen', onclick: quickShare }, '📤'),
@@ -5079,7 +5082,13 @@ function quickBar(showIn = true) {
       el('button', { class: 'qbtn', onclick: qkPhoto }, el('b', {}, '📷'), el('span', {}, 'Foto')),
       el('button', { class: 'qbtn', onclick: () => qkNote('voice') }, el('b', {}, '🎤'), el('span', {}, 'Sprechen')),
       el('button', { class: 'qbtn', onclick: () => qkNote('text') }, el('b', {}, '✍️'), el('span', {}, 'Notiz'))),
-    n ? el('button', { class: 'btn block einbar', onclick: () => go('eingang') }, `📥 Eingang: ${n} offen · auf Räume verteilen`) : null);
+    n ? el('button', { class: 'btn block einbar', onclick: () => go('eingang') }, `📥 Eingang: ${n} offen · auf Räume verteilen`) : null,
+    showIn ? uploadButton() : null);
+}
+// Fester, klarer Platz zum Hochladen: Excel oder Paket (ZIP) von Kollegen/Handy. Wird zusammengeführt, nichts überschrieben.
+function uploadButton() {
+  const inp = el('input', { type: 'file', accept: '.zip,.xlsx,application/zip', multiple: true, class: 'hidden', onchange: async e => { const fs = [...e.target.files]; e.target.value = ''; for (const f of fs) await mergeFromFile(f); } });
+  return el('div', {}, inp, el('button', { class: 'btn block upbtn', onclick: () => inp.click() }, '📂 Excel / Paket hochladen (vom Kollegen oder Handy)'));
 }
 
 /* ---------- Eingang (To-do: noch keinem Raum zugeordnet) ---------- */

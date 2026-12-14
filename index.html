@@ -704,7 +704,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.4 (14.12.2026)';
+const APP_VERSION = '3.4.1 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -2641,7 +2641,7 @@ async function loadFromFolder(choose) {
 }
 async function autoSave() {
   // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
-  if (S.saving) return;
+  if (S.saving || odSaveBusy()) return;
   try {
     const dir = window.showDirectoryPicker && !(isMobile() && odReady()) ? await IDB.get('saveDir') : null;
     if (!dir) { if (navigator.onLine !== false && odReady() && await odAccess()) { await odSave(); render(); } return; }
@@ -4087,7 +4087,11 @@ async function odPut(base, rel, blob, replace) {
   if (!r.ok) { const j = await r.json().catch(() => ({})); const e = new Error(rel + ': ' + (j.error?.message || r.status)); if (r.status === 423 || /locked/i.test(j.error?.message || '')) e.locked = true; throw e; }
   return true;
 }
-async function odSave(retry = true) {
+// Nie zwei OneDrive-Speicherungen gleichzeitig (💾 + Auto-Speichern): sie laufen nacheinander, jede mit dem neuesten Stand
+let _odQ = Promise.resolve(), _odN = 0;
+function odSaveBusy() { return _odN > 0; }
+function odSave(retry = true) { _odN++; const r = _odQ.then(() => odSaveRun(retry)); _odQ = r.catch(() => { }).finally(() => { _odN--; }); return r; }
+async function odSaveRun(retry = true) {
   // Excel ersetzen, fehlende Fotos und Mail-Anhänge hochladen
   if (!odReady()) { toast('OneDrive ist noch nicht eingerichtet (KI & Einstellungen → OneDrive).', 6000); return false; }
   if (!(await odAccess())) { await odLogin('save'); return null; }
@@ -4123,7 +4127,7 @@ async function odSave(retry = true) {
   } catch (e) {
     if (e.login) { await odLogin('save'); return null; }
     // Gemerkter Ordner passt nicht mehr (anderes Konto, Verknüpfung): neu suchen und einmal wiederholen
-    if (retry && /not found|itemNotFound|404/i.test(e.message)) { LS.set('od_base', null); return odSave(false); }
+    if (retry && /not found|itemNotFound|404/i.test(e.message)) { LS.set('od_base', null); return odSaveRun(false); }
     toast('OneDrive: ' + e.message + ' (Angemeldet als ' + (LS.get('od_tok', {})?.user || '?') + '. KI & Einstellungen → OneDrive → Abmelden und mit dem Konto anmelden, dem der Ordner gehört.)', 12000); return false;
   }
 }

@@ -2,6 +2,12 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.1.6 (14.12.2026) – Fehlerkorrektur
+- Raum-Excel hochladen: Die Bemerkungen aus der Excel stehen jetzt im Text des Raums (Probleme). Lukas' Originaltext gilt, eigene Ergänzungen bleiben unter „Ergänzt:“ stehen.
+- Die Texte, die auf die Fotos geschrieben sind, kommen als Notiz zum jeweiligen Foto (im Raum und im Wochenbericht).
+- Alle Textzellen der Raum-Excel werden gelesen, nicht nur Spalte A.
+- Nochmal hochladen erzeugt nichts doppelt.
+
 ## 3.1.5 (11.12.2026)
 - **Raum-Excel hochladen** (Bestandsaufnahme wie bei Lukas: Raumname, Datum, nummerierte Punkte, Fotos mit roten Markierungen):
   „Bautagebuch“ → „📥 Raum-Excel mit markierten Fotos hochladen“, mehrere Dateien auf einmal.

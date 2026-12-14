@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.5 (11.12.2026)';
+const APP_VERSION = '3.1.6 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1793,8 +1793,8 @@ function historyCard(nr) {
       e.bet ? el('p', { class: 'small' }, el('span', { class: 'muted' }, 'Dabei: '), e.bet) : null,
       e.probleme ? el('p', { class: 'small', style: 'white-space:pre-line' }, e.probleme) : null,
       !e.stand && !e.gemacht && !e.probleme && e.summ ? el('p', { style: 'white-space:pre-line' }, e.summ.replace(/^⚠\s*UNVOLLSTÄNDIG\s*(\([^)]*\)\.?)?\s*/i, '')) : null,
-      Object.keys(e.notes).length && !e.fotos.length ? el('p', { class: 'small' }, Object.values(e.notes).join(' · ')) : null,
       th,
+      Object.keys(e.notes).length ? el('div', { class: 'small', style: 'margin-top:4px' }, Object.entries(e.notes).map(([n, t]) => el('div', {}, el('span', { class: 'muted' }, `📝 ${/_markiert_(\d+)/.exec(n) ? 'Foto ' + /_markiert_(\d+)/.exec(n)[1] : n.replace(/^.*_(\d{2})-(\d{2})-\d{2}\.\w+$/, '$1:$2')}: `), t))) : null,
       /^unvollst/i.test(e.status || '') ? el('div', { class: 'row small muted', style: 'gap:8px;flex-wrap:wrap;font-size:.8rem;opacity:.75' }, el('span', {}, 'ⓘ optional noch: ' + e.status.replace(/^unvollständig:\s*fehlt\s*/i, '')), (isBoss() || e.by === S.me) ? el('button', { class: 'back', style: 'padding:0 6px;font-size:.8rem', onclick: () => resumeRow(e.row) }, 'ergänzen') : null) : null));
   }
   return box;
@@ -4404,7 +4404,8 @@ async function readRoomExcel(file) {
   const title = String(cells.A1 || '').trim();
   const dv = Object.entries(cells).find(([r, v]) => /^[B-H]1$/.test(r) && typeof v === 'number' && v > 40000 && v < 60000);
   const datum = dv ? serialDate(dv[1]) : new Date(file.lastModified || Date.now());
-  const punkte = []; for (let r = 2; r <= 200; r++) { const t = cells['A' + r]; if (typeof t === 'string' && t.trim() && !/^datum/i.test(t.trim())) punkte.push(t.trim()); }
+  const punkte = []; const rowsOf = {}; for (const [ref, v] of Object.entries(cells)) { const m = /^([A-Z]+)(\d+)$/.exec(ref); if (!m || +m[2] < 2 || typeof v !== 'string' || !v.trim() || /^datum:?\s*$/i.test(v.trim())) continue; (rowsOf[+m[2]] = rowsOf[+m[2]] || []).push([m[1], v.trim()]); }
+  for (const r of Object.keys(rowsOf).map(Number).sort((a, b) => a - b)) punkte.push(rowsOf[r].sort((a, b) => a[0].localeCompare(b[0])).map(x => x[1]).join(' – '));
   // Zeichnung
   const sRels = await rd(sheetPath.replace(/worksheets\/(sheet\d+\.xml)$/, 'worksheets/_rels/$1.rels'));
   const dRel = sRels && [...sRels.getElementsByTagName('*')].find(e => e.localName === 'Relationship' && /drawing$/.test(e.getAttribute('Type')));
@@ -4423,7 +4424,12 @@ async function readRoomExcel(file) {
       const blip = rxDeep(it.el, 'blip'); const emb = blip && (blip.getAttributeNS('http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'embed') || blip.getAttribute('r:embed'));
       const mf = media[emb] && z.file(media[emb]); if (!mf) continue;
       const blob = new Blob([await mf.async('arraybuffer')], { type: /png$/i.test(media[emb]) ? 'image/png' : 'image/jpeg' });
-      fotos.push({ it, blob, ov: items });
+      // Texte der Markierungen, die auf diesem Foto liegen (Bemerkungen von Lukas)
+      const bb = rxBounds(it.t); const txts = [];
+      for (const o of items) { if (o.kind === 'pic') continue; const b2 = rxBounds(o.t); const cx = b2.x + b2.w / 2, cy = b2.y + b2.h / 2;
+        if (cx < bb.x || cx > bb.x + bb.w || cy < bb.y || cy > bb.y + bb.h) continue;
+        const t = [...o.el.getElementsByTagName('*')].filter(e => e.localName === 't').map(e => e.textContent).join(' ').replace(/\s+/g, ' ').trim(); if (t) txts.push(t); }
+      fotos.push({ it, blob, ov: items, txts });
     }
     fotos.sort((a, b) => rxBounds(a.it.t).y - rxBounds(b.it.t).y);
   }
@@ -4484,6 +4490,9 @@ async function rxRender(f) {
   return await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.92));
 }
 
+function rxSimilar(a, b) { // gleiche Aussage? (mind. 50 % gleiche Wörter)
+  const w = t => new Set(norm(t).replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(x => x.length > 2 && !/^\d+$/.test(x)));
+  const A = w(a), B2 = w(b); if (!A.size || !B2.size) return false; let n = 0; for (const x of A) if (B2.has(x)) n++; return n / Math.min(A.size, B2.size) >= 0.5; }
 function rxFindRoom(title, fname) {
   const rs = S.model.raeume; const n = s => norm(String(s)).replace(/[^a-z0-9]+/g, '_');
   for (const src of [title, fname.replace(/\.xlsx?$/i, '')]) { const t = n(src); if (!t) continue;
@@ -4511,12 +4520,16 @@ async function importRoomExcels(files) {
     const ser = dateSerial(R.datum); let row = null;
     for (let r = 5; r <= 504; r++) { if (B.str('Bautagebuch', 'D' + r) !== room.nr) continue; const a = B.get('Bautagebuch', 'A' + r); if (typeof a === 'number' && Math.abs(a - ser) <= 3 && !/^aus mail/i.test(B.str('Bautagebuch', 'R' + r))) { row = r; break; } }
     const pts = R.punkte.join('\n');
+    const noteLines = names.map((n, i) => R.fotos[i] && R.fotos[i].txts && R.fotos[i].txts.length ? `${n}: ${R.fotos[i].txts.join(' · ')}` : '').filter(Boolean);
     if (row) { const have = B.str('Bautagebuch', 'N' + row).split(/\n+/).map(x => x.trim()).filter(Boolean);
       B.set('Bautagebuch', 'N' + row, [...new Set([...have, ...names])].join('\n'));
-      const m = B.str('Bautagebuch', 'M' + row); if (pts && !m) B.set('Bautagebuch', 'M' + row, pts);
- /* stehen schon Punkte drin, bleiben sie (kein Doppel) */ }
+      // Lukas' Originaltext gilt. Was vorher drinstand und nicht dazu passt (z. B. von Hand ergänzt), bleibt darunter stehen.
+      const m = B.str('Bautagebuch', 'M' + row);
+      if (pts && !m.includes(pts)) { const extra = m.split(/\n+/).map(x => x.trim()).filter(x => x && !R.punkte.some(p => rxSimilar(p, x)) && !/^ergänzt:?$/i.test(x));
+        B.set('Bautagebuch', 'M' + row, [pts, extra.length ? 'Ergänzt:\n' + extra.join('\n') : ''].filter(Boolean).join('\n')); }
+      if (noteLines.length) { const q = B.str('Bautagebuch', 'Q' + row).split(/\n+/).filter(Boolean); const keep = q.filter(l => !noteLines.some(nl => nl.split(':')[0] === l.split(':')[0])); B.set('Bautagebuch', 'Q' + row, [...keep, ...noteLines].join('\n')); } }
     else { row = B.nextFree('Bautagebuch', 'A', 5, 504); if (!row) { toast('Bautagebuch ist voll.'); break; }
-      B.setRow('Bautagebuch', row, { A: ser, D: room.nr, E: S.me || '', F: 'Bestandsaufnahme (Raum-Excel)', G: `Raum-Excel „${file.name}“ übernommen, ${names.length} markierte Fotos.`, M: pts, N: names.join('\n'), O: `Bestandsaufnahme Raum ${room.nr}: ${R.punkte.length} Punkte, ${names.length} markierte Fotos.`, R: 'aus Raum-Excel', S: file.name }); }
+      B.setRow('Bautagebuch', row, { A: ser, D: room.nr, E: S.me || '', F: 'Bestandsaufnahme (Raum-Excel)', G: `Raum-Excel „${file.name}“ übernommen, ${names.length} markierte Fotos.`, M: pts, N: names.join('\n'), Q: noteLines.join('\n') || null, O: `Bestandsaufnahme Raum ${room.nr}: ${R.punkte.length} Punkte, ${names.length} markierte Fotos.`, R: 'aus Raum-Excel', S: file.name }); }
     done.push({ room: room.nr, p: R.punkte.length, f: names.length, row });
   }
   if (done.length) { await commit(`Raum-Excel übernommen: ${done.map(d => d.room).join(', ')}`); autoSave(); }

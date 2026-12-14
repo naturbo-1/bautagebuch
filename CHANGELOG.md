@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.2 (14.12.2026) – Wochenbericht ausführlicher
+- Neue Bausteine zum Antippen: Protokolle der Woche, offene Aufgaben/Zusagen (überfällige rot), Bauzeitenplan der Woche mit Verzug, Ausblick nächste Woche, Schriftverkehr der Woche, Notizen unter den Fotos.
+- „➕ Einzelne Punkte hinzufügen“: Liste mit Suche über Protokollpunkte, Mails, Raumeinträge (auch frühere Wochen) und Bauzeitenplan. Häkchen setzen, die Punkte kommen unter „Weitere Punkte“ in den Bericht. Die Auswahl bleibt je Woche gespeichert.
+
 ## 3.1.6 (14.12.2026) – Fehlerkorrektur
 - Raum-Excel hochladen: Die Bemerkungen aus der Excel stehen jetzt im Text des Raums (Probleme). Lukas' Originaltext gilt, eigene Ergänzungen bleiben unter „Ergänzt:“ stehen.
 - Die Texte, die auf die Fotos geschrieben sind, kommen als Notiz zum jeweiligen Foto (im Raum und im Wochenbericht).

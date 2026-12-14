@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.1.6 (14.12.2026)';
+const APP_VERSION = '3.2 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -4098,7 +4098,32 @@ function wbData(y, kw, o) {
     az.push({ d: serialDate(a), name: n, firma: personFirmaPos(n), bezug: B.str('Anwesenheit', 'I' + r), art: B.str('Anwesenheit', 'J' + r), beg, end, pause, h: hours(beg, end, pause) }); }
   az.sort((a, b) => a.d - b.d || (typeof a.beg === 'number' ? a.beg : 0) - (typeof b.beg === 'number' ? b.beg : 0));
   const lief = (typeof readLiefer === 'function' ? readLiefer() : []).filter(x => x.datum && x.datum >= mon && x.datum <= new Date(sun.getFullYear(), sun.getMonth(), sun.getDate(), 23, 59)).reverse();
-  return { y, kw, mon, sun, entries, az, lief };
+  // Bausteine zum Ergänzen: Protokolle, Bauzeitenplan, Mails (diese Woche und Ausblick)
+  const n0 = s0 + 7, n1 = s1 + 7; const inN = v => typeof v === 'number' && v >= n0 && v <= n1;
+  const prots = (S.model.protokolle || []).filter(p => inW(p.datum)).map(p => readProtocol(p.sheet));
+  const allProts = (S.model.protokolle || []).map(p => readProtocol(p.sheet));
+  const offen = st => !/erledigt|abgeschlossen|fertig|ok/i.test(st || '');
+  const aufgaben = []; const aSeen = new Set(); for (const P of allProts) for (const x of P.punkte) { const k = norm(x.raum + '|' + x.text); if (offen(x.status) && (x.zust || typeof x.termin === 'number') && !aSeen.has(k)) { aSeen.add(k); aufgaben.push({ ...x, prot: P.nr, pdatum: P.datum }); } }
+  aufgaben.sort((a, b) => (typeof a.termin === 'number' ? a.termin : 9e9) - (typeof b.termin === 'number' ? b.termin : 9e9));
+  const pr = typeof planRows === 'function' ? planRows() : [];
+  const over = (r, a, b) => typeof r.start === 'number' && r.start <= b && (typeof r.ende === 'number' ? r.ende : r.start) >= a;
+  const plan = pr.filter(r => over(r, s0, s1)), planNext = pr.filter(r => over(r, n0, n1));
+  const verzug = pr.filter(r => typeof r.soll === 'number' && typeof r.ende === 'number' && r.ende > r.soll && offen(r.status));
+  const mailsW = (B.has('Mails') && typeof readMails === 'function' ? readMails(B) : []).filter(m => m.datum && m.datum >= mon && m.datum <= new Date(sun.getFullYear(), sun.getMonth(), sun.getDate(), 23, 59)).reverse();
+  const nextDue = aufgaben.filter(a => inN(a.termin) || (typeof a.termin === 'number' && a.termin < n0));
+  return { y, kw, mon, sun, entries, az, lief, prots, aufgaben, plan, planNext, verzug, mailsW, nextDue, s0, s1 };
+}
+
+/* Einzelne Punkte per Klick: alles, was in Bautagebuch, Protokollen, Mails und Plan steht */
+function wbCandidates(D) {
+  const B = S.book; const out = []; const seen = new Set(); const add = (grp, key, label, txt) => { if (!txt || seen.has(key)) return; seen.add(key); out.push({ grp, key, label, txt }); };
+  for (const a of D.aufgaben) add('Offene Aufgaben / Zusagen aus Protokollen', `p${a.prot}-${a.nr}`, `Prot. ${a.prot} · ${a.zust || '–'}${typeof a.termin === 'number' ? ' · bis ' + serialToDateStr(a.termin) : ''}`, (a.raum ? `Raum ${a.raum}: ` : '') + a.text);
+  for (const m of (B.has('Mails') ? readMails(B) : []).slice(0, 80)) if (m.kurz || m.betreff) add('Mails', `m${m.row}`, `${m.datum ? fmtDate(m.datum) : ''} · ${m.firma || m.von}${m.aenderung ? ' · ÄNDERUNG' : ''}`, `${m.betreff}${m.kurz ? ': ' + m.kurz : ''}`);
+  for (let r = 504; r >= 5; r--) { const nr = B.str('Bautagebuch', 'D' + r); if (!nr) continue; const a = B.get('Bautagebuch', 'A' + r); const dt = typeof a === 'number' ? fmtDate(serialDate(a)) : '';
+    const add2 = (t, k) => { t = String(t || '').trim(); if (t && !noProb(t)) add(`Räume (auch frühere Wochen)`, `r${r}${k}`, `Raum ${nr} · ${dt}`, t); };
+    add2(B.str('Bautagebuch', 'M' + r), 'M'); add2(B.str('Bautagebuch', 'G' + r) || B.str('Bautagebuch', 'F' + r), 'G'); }
+  for (const r of (typeof planRows === 'function' ? planRows() : [])) add('Bauzeitenplan', `b${r.row}`, `${r.gewerk || ''} · ${serialToDateStr(r.start)}–${serialToDateStr(r.ende)}${r.status ? ' · ' + r.status : ''}`, `${r.leistung}${r.raum ? ' (' + r.raum + ')' : ''}${r.wer ? ' · ' + r.wer : ''}`);
+  return out;
 }
 
 /* ---------- PDF ---------- */
@@ -4195,6 +4220,51 @@ async function buildWeekPdf(D, o) {
       } }
   }
 
+  // Protokolle der Woche
+  if (o.prot && D.prots.length) {
+    h2(`Besprechungen / Protokolle dieser Woche (${D.prots.length})`, 40);
+    for (const P of D.prots) { if (y + 30 > H - 16) { doc.addPage(); head(); y = TOP; }
+      const body = [[{ content: pdfT(`Protokoll ${P.nr} · ${P.art} · ${serialToDateStr(P.datum)} · ${serialToTimeStr(P.beginn)}–${serialToTimeStr(P.ende)} Uhr${P.ort ? ' · ' + P.ort : ''}`), colSpan: 6, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold', fontSize: 9.5 } }],
+        [{ content: pdfT('Teilnehmende: ' + (P.teil.map(t => t.name).join(', ') || '–')), colSpan: 6, styles: { fontStyle: 'italic' } }],
+        ...P.punkte.map(x => [x.nr, pdfT(x.raum), pdfT(x.text), pdfT(x.zust), pdfT(x.status), (typeof x.termin === 'number' ? serialToDateStr(x.termin) : '') + ((+x.tage > 0 || +x.kosten > 0) ? `\n! ${+x.tage > 0 ? '+' + x.tage + ' Tage ' : ''}${+x.kosten > 0 ? '+' + (+x.kosten).toLocaleString('de-DE') + ' EUR' : ''}` : '')])];
+      doc.autoTable({ ...tableBase, startY: y, head: [['Nr.', 'Raum', 'Ergebnis / Aufgabe', 'Zuständig', 'Status', 'Termin']], body, columnStyles: { 0: { cellWidth: 10 }, 1: { cellWidth: 22 }, 3: { cellWidth: 38 }, 4: { cellWidth: 24 }, 5: { cellWidth: 28 } } }); after(); }
+  }
+  // Offene Aufgaben / Zusagen (alle Protokolle)
+  if (o.aufg && D.aufgaben.length) {
+    h2(`Offene Aufgaben und Zusagen (${D.aufgaben.length})`, 40);
+    const ue = v => typeof v === 'number' && v < D.s0;
+    doc.autoTable({ ...tableBase, startY: y, head: [['Prot.', 'Raum', 'Aufgabe / Zusage', 'Zuständig', 'Termin', 'Status']], body: D.aufgaben.map(a => [a.prot, pdfT(a.raum), pdfT(a.text), pdfT(a.zust), ue(a.termin) ? { content: serialToDateStr(a.termin) + '\nüberfällig', styles: { textColor: [150, 25, 25], fontStyle: 'bold' } } : serialToDateStr(a.termin), pdfT(a.status || 'offen')]),
+      columnStyles: { 0: { cellWidth: 14 }, 1: { cellWidth: 22 }, 3: { cellWidth: 40 }, 4: { cellWidth: 26 }, 5: { cellWidth: 24 } } }); after();
+  }
+  // Bauzeitenplan: diese Woche, Verzug
+  if (o.plan && (D.plan.length || D.verzug.length)) {
+    h2('Bauzeitenplan: Leistungen dieser Woche', 40);
+    const row = r => [pdfT(r.gewerk), pdfT(r.leistung), pdfT(r.raum), pdfT(r.wer), `${serialToDateStr(r.start)} – ${serialToDateStr(r.ende)}`, typeof r.soll === 'number' && typeof r.ende === 'number' && r.ende > r.soll ? { content: `${Math.round(r.ende - r.soll)} Tage Verzug`, styles: { textColor: [150, 25, 25], fontStyle: 'bold' } } : pdfT(r.status || 'offen')];
+    const body = D.plan.map(row); const vz = D.verzug.filter(r => !D.plan.includes(r));
+    if (vz.length) body.push([{ content: 'Weitere Leistungen mit Verzug', colSpan: 6, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold' } }], ...vz.map(row));
+    doc.autoTable({ ...tableBase, startY: y, head: [['Gewerk', 'Leistung', 'Raum', 'Wer', 'Zeitraum', 'Status']], body, columnStyles: { 0: { cellWidth: 36 }, 2: { cellWidth: 26 }, 3: { cellWidth: 34 }, 4: { cellWidth: 40 }, 5: { cellWidth: 30 } } }); after();
+  }
+  // Mails der Woche
+  if (o.mailsum && D.mailsW.length) {
+    h2(`Schriftverkehr dieser Woche (${D.mailsW.length} Mail${D.mailsW.length > 1 ? 's' : ''})`, 40);
+    doc.autoTable({ ...tableBase, startY: y, head: [['Datum', 'Von', 'Betreff', 'Inhalt (Kurz)', 'Räume']], body: D.mailsW.map(m => [fmtDate(m.datum) + (fmtTime(m.datum) !== '00:00' ? '\n' + fmtTime(m.datum) : ''), pdfT(`${m.von}${m.firma ? '\n' + m.firma : ''}`), pdfT(m.betreff) + (m.aenderung ? '\n! ÄNDERUNG' : ''), pdfT(m.kurz || ''), pdfT(m.raeume.join(', '))]),
+      columnStyles: { 0: { cellWidth: 22 }, 1: { cellWidth: 40 }, 2: { cellWidth: 60 }, 4: { cellWidth: 28 } } }); after();
+  }
+  // Ausblick nächste Woche
+  if (o.ausblick && (D.planNext.length || D.nextDue.length)) {
+    h2(`Ausblick KW ${D.kw === 53 ? 1 : D.kw + 1}: geplant und fällig`, 40);
+    const body = [...D.planNext.map(r => ['Bauzeitenplan', pdfT(`${r.leistung}${r.raum ? ' (' + r.raum + ')' : ''}`), pdfT(r.wer || r.gewerk), `${serialToDateStr(r.start)} – ${serialToDateStr(r.ende)}`]),
+      ...D.nextDue.map(a => [`Prot. ${a.prot}`, pdfT((a.raum ? `Raum ${a.raum}: ` : '') + a.text), pdfT(a.zust), (typeof a.termin === 'number' && a.termin < D.s0 + 7 ? 'überfällig seit ' : 'bis ') + serialToDateStr(a.termin)])];
+    doc.autoTable({ ...tableBase, startY: y, head: [['Quelle', 'Was', 'Wer', 'Wann']], body, columnStyles: { 0: { cellWidth: 28 }, 2: { cellWidth: 44 }, 3: { cellWidth: 46 } } }); after();
+  }
+  // Per Klick ausgewählte Punkte
+  if (o.pick && o.pick.length) {
+    const groups = {}; for (const c of o.pick) (groups[c.grp] = groups[c.grp] || []).push(c);
+    h2('Weitere Punkte', 40);
+    const body = []; for (const [g, list] of Object.entries(groups)) { body.push([{ content: pdfT(g), colSpan: 2, styles: { fillColor: RO, textColor: BR, fontStyle: 'bold' } }]); for (const c of list) body.push([pdfT(c.label), pdfT(c.txt)]); }
+    doc.autoTable({ ...tableBase, startY: y, head: [['Bezug', 'Punkt']], body, columnStyles: { 0: { cellWidth: 62 } } }); after();
+  }
+
   // Arbeitszeiten
   if (o.az) {
     h2('Arbeitszeiten', 40);
@@ -4228,13 +4298,15 @@ async function buildWeekPdf(D, o) {
       for (const { e, fn } of list) {
         const p = await IDB.photo(fn); if (!p || !/jpe?g|png/i.test(p.blob.type || fn)) continue;
         const info = await imgInfo(p.blob); if (!info) continue;
-        if (y + ch + 9 > H - 16) { doc.addPage(); head(); y = TOP; col = 0; }
+        if (y + ch + (o.fnotes ? 19 : 9) > H - 16) { doc.addPage(); head(); y = TOP; col = 0; }
         const x = M + col * (cw + 6); const sc = Math.min(cw / info.w, ch / info.h); const iw = info.w * sc, ih = info.h * sc;
         try { doc.addImage(new Uint8Array(await p.blob.arrayBuffer()), /png/i.test(p.blob.type) ? 'PNG' : 'JPEG', x + (cw - iw) / 2, y + (ch - ih) / 2, iw, ih, fn, 'NONE'); } catch (er) { continue; }
         doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...BR); doc.text(pdfT(`Raum ${e.raum} · ${fmtDate(e.d)} ${fotoZeit(fn).slice(11)}`), x, y + ch + 3.5, { maxWidth: cw });
-        col++; if (col === 4) { col = 0; y += ch + 9; }
+        const nt = o.fnotes ? (String(e.notes || '').split(/\n+/).find(l => l.startsWith(fn + ':')) || '').slice(fn.length + 1).trim() : '';
+        if (nt) { doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(40, 25, 20); doc.text(doc.splitTextToSize(pdfT(nt), cw).slice(0, 3), x, y + ch + 7); }
+        col++; if (col === 4) { col = 0; y += ch + (o.fnotes ? 19 : 9); }
       }
-      if (col) y += ch + 9;
+      if (col) y += ch + (o.fnotes ? 19 : 9);
     }
   }
 
@@ -4319,15 +4391,33 @@ VIEWS.woche = ({ wk } = {}) => {
   const weeks = wbWeeks(); const pref = LS.get('wbPrefs', {}) || {};
   const now = new Date(); const def = weeks.find(w => w.n && w.mon <= now) || weeks[0];
   const sel = wk ? weeks.find(w => `${w.y}-${w.kw}` === wk) || def : def;
-  const o = { punkte: pref.punkte !== false, az: pref.az !== false, lief: pref.lief !== false, fotos: !!pref.fotos, mails: !!pref.mails, guOn: pref.guOn !== false, bhOn: !!pref.bhOn,
+  const o = { punkte: pref.punkte !== false, az: pref.az !== false, lief: pref.lief !== false, fotos: !!pref.fotos, mails: !!pref.mails, prot: pref.prot !== false, aufg: pref.aufg !== false, plan: pref.plan !== false, mailsum: !!pref.mailsum, ausblick: pref.ausblick !== false, fnotes: pref.fnotes !== false, guOn: pref.guOn !== false, bhOn: !!pref.bhOn,
     sigNaturbo: pref.sigNaturbo || P.leitung || S.me || '', guFirma: pref.guFirma || guGuess().firma, sigGU: pref.sigGU || guGuess().name, sigBH: pref.sigBH || P.ansprech || '', bem: '' };
-  const keep = () => { const { bem, ...rest } = o; LS.set('wbPrefs', rest); };
+  const keep = () => { const { bem, pick, ...rest } = o; LS.set('wbPrefs', rest); };
   box.append(backBtn(), el('h1', {}, '📄 Wochenbericht'), el('p', { class: 'muted', style: 'margin-top:-6px' }, 'Bautagebuch einer Woche zum Einreichen beim Bauherrn / GU: als PDF zum Mailen und zum Ausdrucken, mit Unterschriftsfeldern. Jeder Bericht wird gespeichert.'));
   box.append(el('label', { class: 'f' }, 'Welche Woche?'), el('div', { class: 'chips' }, weeks.slice(0, 10).map(w => el('button', { class: 'chip' + (w === sel ? ' on' : ''), onclick: () => go('woche', { wk: `${w.y}-${w.kw}` }) }, `KW ${w.kw} · ${fmtDate(w.mon).slice(0, 6)}–${fmtDate(new Date(w.mon.getTime() + 6 * 864e5)).slice(0, 6)}${w.n ? '' : ' (leer)'}`))));
   const D = wbData(sel.y, sel.kw, o);
   const info = el('p', { class: 'small' }, `${D.entries.length} Einträge in ${new Set(D.entries.map(e => e.raum)).size} Räumen · ${D.az.length} Arbeitszeiten · ${D.lief.length} Anlieferungen`);
   const tog = (k, label) => el('button', { class: 'chip' + (o[k] ? ' on' : ''), onclick: e => { o[k] = !o[k]; e.target.classList.toggle('on', o[k]); keep(); } }, label);
-  box.append(info, el('label', { class: 'f' }, 'Was soll rein?'), el('div', { class: 'chips' }, tog('az', '⏱ Arbeitszeiten'), tog('lief', '🚚 Anlieferungen'), tog('fotos', '🖼 Fotos (Originale)'), tog('punkte', '⚠️ Offene Punkte je Raum'), tog('mails', '✉️ Hinweise aus Mails')));
+  box.append(info, el('label', { class: 'f' }, 'Was soll rein?'), el('div', { class: 'chips' }, tog('az', '⏱ Arbeitszeiten'), tog('lief', '🚚 Anlieferungen'), tog('fotos', '🖼 Fotos (Originale)'), tog('punkte', '⚠️ Offene Punkte je Raum'), tog('mails', '✉️ Hinweise aus Mails')),
+    el('label', { class: 'f' }, 'Ergänzen aus Protokollen, Plan und Mails (antippen)'),
+    el('div', { class: 'chips' }, tog('prot', `📋 Protokolle der Woche (${D.prots.length})`), tog('aufg', `✅ Offene Aufgaben/Zusagen (${D.aufgaben.length})`), tog('plan', `📅 Bauzeitenplan der Woche (${D.plan.length}${D.verzug.length ? ', ' + D.verzug.length + ' Verzug' : ''})`),
+      tog('ausblick', `⏭ Ausblick nächste Woche (${D.planNext.length + D.nextDue.length})`), tog('mailsum', `✉️ Schriftverkehr der Woche (${D.mailsW.length})`), tog('fnotes', '📝 Notizen unter den Fotos')));
+  // Einzelne Punkte per Klick
+  const pk = `wbPick_${sel.y}_${sel.kw}`; const picked = new Set(LS.get(pk, []) || []); const cands = wbCandidates(D);
+  const setPick = () => { o.pick = cands.filter(c => picked.has(c.key)); LS.set(pk, [...picked]); cnt.textContent = picked.size ? `(${picked.size} ausgewählt)` : ''; };
+  const cnt = el('span', { class: 'small muted' });
+  const q = el('input', { type: 'search', placeholder: 'Suchen: Raum, Firma, Stichwort …' });
+  const lst = el('div', { class: 'stack', style: 'max-height:55vh;overflow:auto' });
+  const draw = () => { lst.textContent = ''; const t = norm(q.value.trim()); let grp = '';
+    for (const c of cands) { if (t && !norm(c.label + ' ' + c.txt).includes(t)) continue;
+      if (c.grp !== grp) { grp = c.grp; lst.append(el('b', { style: 'margin-top:6px' }, grp)); }
+      const cb = el('input', { type: 'checkbox' }); cb.checked = picked.has(c.key); cb.onchange = () => { cb.checked ? picked.add(c.key) : picked.delete(c.key); setPick(); };
+      lst.append(el('label', { style: 'display:flex;gap:8px;align-items:flex-start;cursor:pointer' }, cb, el('span', {}, el('span', { class: 'small muted' }, c.label), el('br'), c.txt))); } };
+  q.addEventListener('input', draw);
+  const det = el('details', { class: 'card' }, el('summary', {}, el('b', {}, '➕ Einzelne Punkte hinzufügen '), cnt), el('p', { class: 'small muted' }, 'Antippen, was zusätzlich in den Bericht soll. Die Auswahl gilt für diese Woche und bleibt gespeichert.'), q, lst);
+  det.addEventListener('toggle', () => { if (det.open && !lst.firstChild) draw(); });
+  setPick(); box.append(det);
   const inp = (k, ph) => { const x = el('input', { type: 'text', value: o[k], placeholder: ph }); x.addEventListener('input', () => { o[k] = x.value; keep(); }); return x; };
   box.append(el('div', { class: 'card stack' }, el('b', {}, 'Unterschriften'),
     el('label', { class: 'f' }, `Auftragnehmer (${WB_FIRMA})`), inp('sigNaturbo', 'Name'),

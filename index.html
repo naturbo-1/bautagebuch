@@ -687,7 +687,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var n,r,i,a,
 /* ================= naturbo Bautagebuch – Kern =================
    Liest und schreibt die naturbo-Excel direkt (nur die Zellen, Formatierung bleibt).
    Läuft ohne Internet, ohne Konto, ohne KI. KI ist ein Zusatz. */
-const APP_VERSION = '3.2.2 (14.12.2026)';
+const APP_VERSION = '3.2.3 (14.12.2026)';
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const NSR = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const NSP = 'http://schemas.openxmlformats.org/package/2006/relationships';
@@ -1295,12 +1295,14 @@ async function quickSave(e) {
   try {
     let r = false;
     // Gewählter Ordner auf diesem PC hat Vorrang (zuerst, solange der Klick noch „frisch“ ist: sonst verweigert der Browser die Ordnerfreigabe)
-    const hasDir = !!(window.showDirectoryPicker && await IDB.get('saveDir'));
-    if (hasDir) { r = await saveToFolder(false); if (r === null) return; }
+    // Am Handy/Tablet immer OneDrive (Ordnerfreigabe geht dort nicht zuverlässig), am PC der gemerkte Ordner
+    const mobile = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+    const hasDir = !!(window.showDirectoryPicker && !(mobile && odReady()) && await IDB.get('saveDir'));
+    if (hasDir) { r = await saveToFolder(false); if (r === null) return; if (r === false && odReady()) { r = await odSave(); if (r === null) return; } }
     else if (odReady()) { r = await odSave(); if (r === null) return; }
-    if (r === false && window.showDirectoryPicker && !hasDir) { r = await saveToFolder(false); if (r === null) return; }
+    if (r === false && window.showDirectoryPicker && !hasDir && !mobile) { r = await saveToFolder(false); if (r === null) return; }
     if (r === false && !window.showDirectoryPicker && !odReady()) toast(noFolderText(), 9000);
-    if (r === false) { if (window.showDirectoryPicker) askFolder(); else await savePackageZip(); } // nie still in Downloads
+    if (r === false) { if (window.showDirectoryPicker && !mobile) askFolder(); else await savePackageZip(); } // nie still in Downloads
   } catch (x) { toast('Speichern ging nicht: ' + x.message, 6000); }
   finally { render(); }
 }
@@ -2582,7 +2584,7 @@ async function loadFromFolder(choose) {
 async function autoSave() {
   // Nach einem Eintrag gleich in den Projektordner schreiben, wenn der schon eingerichtet ist (ohne Rückfrage).
   try {
-    const dir = window.showDirectoryPicker ? await IDB.get('saveDir') : null;
+    const dir = window.showDirectoryPicker && !(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && odReady()) ? await IDB.get('saveDir') : null;
     if (!dir) { if (odReady() && await odAccess()) { await odSave(); render(); } return; }
     if ((await dir.queryPermission({ mode: 'readwrite' })) !== 'granted') { toast('Eintrag ist in der App. Noch 💾 tippen, dann steht er auch im Ordner.', 7000); return; }
     await saveToFolder(false); render();

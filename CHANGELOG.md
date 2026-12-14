@@ -2,6 +2,10 @@
 
 Ab 3.0 gelten normale Versionsnummern: 3.0.1 = Fehler behoben, 3.1 = neue Funktion.
 
+## 3.2.3 (14.12.2026) – Fehlerkorrektur Handy
+- 💾 am Handy speichert jetzt direkt ins OneDrive (wie „Speichern & Teilen → OneDrive“), auch wenn auf dem Gerät mal ein Ordner gemerkt war. Am PC bleibt der Ordner zuerst; geht der nicht, kommt OneDrive dran.
+- Auto-Speichern nach einem Eintrag nutzt am Handy ebenfalls OneDrive.
+
 ## 3.2.2 (14.12.2026) – Fehlerkorrektur OneDrive
 - Der Abgleich vor dem Speichern lädt die OneDrive-Excel jetzt über den Download-Link (statt /content). Er hat höchstens 20 bzw. 60 Sekunden Zeit. Klappt der Abgleich nicht, wird trotzdem gespeichert, und die alte Excel wird vorher im OneDrive kopiert.
 
